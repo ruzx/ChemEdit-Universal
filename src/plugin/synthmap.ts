@@ -35,6 +35,14 @@ export async function loadExperiments(plugin: ChemEditPlugin): Promise<ExpInput[
   return out;
 }
 
+/** Experiments + route graph shared by the ELN blocks (optimisation history); dropped whenever a note changes. */
+let shared: Promise<{ exps: ExpInput[]; graph: SynthGraph }> | null = null;
+export function sharedSynthesis(plugin: ChemEditPlugin) {
+  shared ??= loadExperiments(plugin).then((exps) => ({ exps, graph: buildSynthesis(exps, canonSmiles) }));
+  return shared;
+}
+export function invalidateSharedSynthesis() { shared = null; }
+
 export interface MapOptions { project?: string; focus?: string; height?: number; embedded?: boolean; view?: string }
 
 const CW = 170, CH = 128, SWD = 132, SHT = 66, ROW = 158; // card / step geometry

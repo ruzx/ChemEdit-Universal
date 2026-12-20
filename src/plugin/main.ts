@@ -16,7 +16,7 @@ import { renderSVG, RenderOptions } from "../render/svg";
 import { contractAbbreviations } from "../chem/abbrev";
 import { LabView, LAB_VIEW, PageId } from "./lab";
 import { CalcRenderer, LEGACY_DEFAULT, insertCalc, calcBlock } from "./calcview";
-import { SynthesisMapBlock } from "./synthmap";
+import { SynthesisMapBlock, invalidateSharedSynthesis } from "./synthmap";
 import { SynthesisPlanBlock, PlanView, PLAN_VIEW } from "./synthplan";
 import { LabEmbedBlock } from "./embeds";
 import { NmrBlock, nmrBlock } from "./nmrview";
@@ -46,6 +46,10 @@ export default class ChemEditPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
+    // experiments changed → the optimisation history shown in ELN blocks is rebuilt on the next render
+    this.registerEvent(this.app.metadataCache.on("changed", () => invalidateSharedSynthesis()));
+    this.registerEvent(this.app.vault.on("delete", () => invalidateSharedSynthesis()));
+    this.registerEvent(this.app.vault.on("rename", () => invalidateSharedSynthesis()));
     this.view = new StructureView(this);
     this.api = buildChemEditAPI(this);
     window.ChemEditAPI = this.api;

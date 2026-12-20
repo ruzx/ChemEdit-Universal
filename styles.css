@@ -1178,6 +1178,36 @@ g.ce-sp-reag{color:var(--text-normal)}
 td.is-heat:not(.ce-lab-num){font-weight:700}
 .chemedit-embed.has-width{max-width:100%}
 
+/* ELN: optimisation history (same step) */
+.ce-eln-history{margin-top:12px;padding-top:10px;border-top:1px dashed var(--background-modifier-border)}
+.ce-eln-historyh{display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:6px}
+.ce-eln-historyicon{display:inline-flex;color:var(--interactive-accent)}
+.ce-eln-histtable tr.is-current td{background:var(--background-secondary);font-weight:600}
+.ce-eln-histtable a{cursor:pointer}
+
+/* Lab overview: search the whole lab */
+.ce-lab-gsearch{margin-bottom:14px}
+.ce-lab-gsearchbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ce-lab-gsearchicon{display:inline-flex;color:var(--text-muted)}
+.ce-lab-gsearchin{flex:1 1 280px;min-width:180px}
+.ce-lab-gquery{display:flex;align-items:center;gap:2px;border:1px solid var(--background-modifier-border);border-radius:var(--radius-s);padding:0 2px}
+.ce-lab-gquery.is-empty{display:none}
+.ce-lab-gqsvg svg{display:block;height:34px;width:auto}
+.ce-lab-gresults{margin-top:8px;max-height:60vh;overflow:auto}
+.ce-lab-ggroup{margin-top:8px}
+.ce-lab-ggrouph{font-size:var(--font-ui-smaller);font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin:4px 0}
+.ce-lab-gwhy{font-size:var(--font-ui-smaller);color:var(--text-accent);margin-left:auto;white-space:nowrap}
+.ce-lab-gmore,.ce-lab-gex{cursor:pointer;font-size:var(--font-ui-smaller)}
+.ce-lab-gex{margin-right:8px}
+.ce-lab-gtip{margin-top:6px}
+/* Lab overview: what ChemEdit can do */
+.ce-lab-tools{margin-top:14px}
+.ce-lab-toolgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ce-lab-toolcol{display:flex;flex-direction:column;gap:6px}
+.ce-lab-toolbtn{justify-content:flex-start;width:100%}
+.ce-lab-propsout:not(:empty){margin-top:10px;padding-top:8px;border-top:1px dashed var(--background-modifier-border)}
+.ce-lab-smiles{font-family:var(--font-monospace);word-break:break-all}
+
 /* Attachments (spectra, tables, PDFs, images) and the image annotator */
 .ce-att{border:1px solid var(--background-modifier-border,var(--line,#ddd));border-radius:10px;margin:8px 0;overflow:hidden;background:var(--background-primary,var(--surface,#fff))}
 .ce-att-head{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--background-modifier-border,var(--line,#ddd));background:var(--background-secondary,var(--surface-2,#f6f6f8));font-size:13px}
@@ -1223,4 +1253,4 @@ td.is-heat:not(.ce-lab-num){font-weight:700}
 .ce-att.has-width{max-width:100%}
 .ce-att-band.is-on{display:block}
 
-.ce-css-probe{--ce-css-id:689a45d4b0}
+.ce-css-probe{--ce-css-id:075896562a}

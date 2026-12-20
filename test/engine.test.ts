@@ -11,7 +11,8 @@ import { richRuns, plainOf } from "../src/chem/richtext";
 import { planToCdxml, planToSvg } from "../src/chem/planexport";
 import { cloneDoc, addAtom, addBond } from "../src/chem/model";
 import { rowPasses, yieldColor, findView } from "../src/chem/views";
-import { buildSynthesis, contextFor } from "../src/chem/synthesis";
+import { buildSynthesis, contextFor, stepHistory } from "../src/chem/synthesis";
+import { parseLabQuery, matchTarget, hillFormula } from "../src/chem/search";
 import { calculateEln } from "../src/chem/eln";
 import { expandLink, linkUsable } from "../src/chem/context";
 import { codeNumbersIn, matchExperiment, attachMarkdown, parseAttachBlock, parseEmbedSize, splitEmbed } from "../src/attach/inbox";
@@ -521,6 +522,19 @@ const CDX = `<?xml version="1.0" encoding="UTF-8" ?>
     eq("context: step makes the next one", [c1?.makes.length, c1?.madeFrom.length], [1, 0]);
     eq("context: last step is made from the first", [c3?.madeFrom.length, c3?.makes.length, c3?.variants.length], [1, 0, 0]);
     eq("context: unknown note", contextFor(g, "ELN/none.md"), null);
+    const exps = [mk("EXP-1", "CCO", "CC=O", 20), mk("EXP-2", "CCO", "CC=O", 40), mk("EXP-3", "CC=O", "CC(=O)O", 50)];
+    eq("history: same step, best yield first", stepHistory(g, exps, "ELN/EXP-1.md").map((r) => [r.code, r.current]), [["EXP-2", false], ["EXP-1", true]]);
+    eq("history: none for a single attempt", stepHistory(g, exps, "ELN/EXP-3.md").length, 0);
+  }
+  {
+    const aspirin = { text: "aspirin acetylsalicylic acid 50-78-2", smiles: ["CC(=O)Oc1ccccc1C(=O)O"] };
+    const benzene = { text: "benzene", smiles: ["c1ccccc1"] };
+    eq("search: text words", [matchTarget(aspirin, parseLabQuery("acetyl acid")), matchTarget(benzene, parseLabQuery("acetyl"))], ["text", null]);
+    eq("search: typed SMILES = substructure", [matchTarget(aspirin, parseLabQuery("c1ccccc1")), matchTarget(benzene, parseLabQuery("CC(=O)O"))], ["substructure", null]);
+    eq("search: exact structure", [matchTarget(aspirin, parseLabQuery("OC(=O)c1ccccc1OC(C)=O"), "exact"), matchTarget(aspirin, parseLabQuery("c1ccccc1"), "exact")], ["exact", null]);
+    eq("search: formula in any order", [hillFormula("O4H8C9"), matchTarget(aspirin, parseLabQuery("C9H8O4"))], ["C9H8O4", "formula"]);
+    eq("search: mass", [matchTarget(aspirin, parseLabQuery("180.16")), matchTarget(aspirin, parseLabQuery("mw 180")), matchTarget(benzene, parseLabQuery("180"))], ["mass", "mass", null]);
+    eq("search: codes and names still found as text", [matchTarget({ text: "exp-012 suzuki", smiles: [] }, parseLabQuery("EXP-012")), matchTarget({ text: "pcc oxidant", smiles: [] }, parseLabQuery("PCC"))], ["text", "text"]);
   }
   eq("links: fill in a template", expandLink("https://x/?q={{smiles}}&n={{name}}", { smiles: "C(=O)O", name: "formic acid" }), "https://x/?q=C(%3DO)O&n=formic%20acid");
   eq("links: usable only with all values", [linkUsable("https://x/{{smiles}}", { smiles: "CCO" }), linkUsable("https://x/{{inchikey}}", { smiles: "CCO" })], [true, false]);
@@ -530,3 +544,4 @@ const CDX = `<?xml version="1.0" encoding="UTF-8" ?>
 
 console.log(fails ? `\n${fails} FAILURES` : "\nALL OK");
 process.exit(fails ? 1 : 0);
+

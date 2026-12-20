@@ -1,4 +1,4 @@
-# ChemEdit Universal — v1.11.0
+# ChemEdit Universal — v1.1.4
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.PENDING.svg)](https://doi.org/10.5281/zenodo.PENDING)
 [![Release](https://img.shields.io/github/v/release/ruzx/ChemEdit-Universal)](https://github.com/ruzx/ChemEdit-Universal/releases)
@@ -45,6 +45,13 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`). Set the 
 If you use ChemEdit Universal in your work, please cite it (see [CITATION.cff](CITATION.cff), or "Cite this repository" on GitHub). Each release is archived on Zenodo with its own DOI.
 
 ---
+
+## What's new in 1.1.4 — search the whole lab, optimisation history
+
+- **Search the whole Lab** (Lab → Overview): one box finds experiments, compounds, inventory, orders, equipment, protocols and characterisation records. Type a name, code, CAS number or any words from the note; a **SMILES** (substructure, or exact structure); a **molecular formula** in any order (`C9H8O4`); or a **mass** (`180.16` matches MW or exact mass, `mw 180` ± 0.5). **Draw structure** searches by a drawing. Results are grouped by type, with the structure and why each one matched.
+- **What ChemEdit can do** (Lab → Overview): all the tools in one panel — draw a structure and see its formula, MW and exact mass (then copy the SMILES, find it in the lab or start an experiment with it), new drawing file, chem context pane, experiments from drawings or photos, status board, SI draft, inbox, compounds and stock, characterisation, gallery, synthesis map, calculators and the HTE plate screen.
+- **Optimisation history** under each experiment: every attempt at the same step (same starting material → same product) with date, yield, scale, solvent, temperature, time and status, best yield first. Shown only when there is more than one attempt.
+- **n (mmol) is editable** in the reagent table (double-click, or tap on mobile). On the limiting reagent it sets the scale; on any other reagent it sets its equivalents.
 
 ## Unreleased — context pane, saved views, sized embeds (2026-12-19)
 
