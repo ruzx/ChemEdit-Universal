@@ -21,7 +21,7 @@ const files = window.__app.vault._files;
 window.__app.vault.getFiles = () => [...files.values()].filter(f => f instanceof OB.TFile);
 window.__app.metadataCache.getFileCache = (f) => f.fm ? { frontmatter: f.fm, sections: [{ type: 'code' }] } : null;
 window.__app.workspace.getLeavesOfType = () => []; window.__app.workspace.revealLeaf = () => {};
-window.__app.fileManager.processFrontMatter = async (f, fn) => { fn(f.fm); };
+window.__app.fileManager.processFrontMatter = async (f, fn) => { fn(f.fm = f.fm || {}); };
 const add = (p, fm, data = '') => { const f = new OB.TFile(p, data); f.fm = fm; files.set(p, f); };
 let n = 0;
 const ex = (from, to, y, mass, extra = {}) => { const code = 'RS-0' + (++n + 30); add(`ELN/${code}.md`, { tags: ['experiment'] }, "```eln\n" + JSON.stringify(Object.assign({ code, status: y === null ? 'Failed' : 'Completed', date: '2026-10-' + (10 + n), project: 'Amines', reactants: [{ name: 'sm', smiles: from, mmol: 1, eq: 1 }], products: [{ name: '', smiles: to, mass_isolated: mass, yield: y }] }, extra)) + "\n```"); };

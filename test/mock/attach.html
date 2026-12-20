@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<style>body{font-family:system-ui;margin:0;padding:16px;--background-primary:#fff;--background-secondary:#f6f6f8;--background-modifier-border:#ddd;--text-muted:#666;--interactive-accent:#5b5bd6}</style></head>
+<body><div id="note" style="max-width:900px"></div>
+<script src="obsidian-mock.js"></script>
+<script>
+const OB = window.__obsidian;
+OB.FuzzySuggestModal = class extends OB.Modal { setPlaceholder() {} };
+OB.MarkdownRenderChild = class extends OB.Component { constructor(el) { super(); this.containerEl = el; } registerEvent() {} };
+HTMLElement.prototype.setCssStyles = function (s) { Object.assign(this.style, s); };
+const files = window.__app.vault._files;
+window.__app.vault.getFiles = () => [...files.values()].filter(f => f instanceof OB.TFile);
+window.__app.vault.readBinary = async (f) => f.data instanceof ArrayBuffer ? f.data : new TextEncoder().encode(f.data).buffer;
+window.__app.metadataCache.getFileCache = (f) => f.fm ? { frontmatter: f.fm } : null;
+window.__app.metadataCache.getFirstLinkpathDest = (l) => [...files.values()].find(f => f.name === l || f.path === l) || null;
+window.__app.fileManager.processFrontMatter = async (f, fn) => { fn(f.fm || {}); };
+window.__app.fileManager.renameFile = async (f, p) => { files.delete(f.path); f.path = p; f.name = p.split('/').pop(); f.basename = f.name.replace(/\.[^.]+$/, ''); files.set(p, f); };
+window.__app.workspace.onLayoutReady = (cb) => cb();
+const add = (p, data, fm) => { const f = new OB.TFile(p, data); f.fm = fm; f.parent = { path: p.split('/').slice(0, -1).join('/') }; files.set(p, f); return f; };
+window.__add = add;
+</script>
+<script>var module = { exports: {} }; var exports = module.exports; function require(n) { if (n === 'obsidian') return window.__obsidian; throw new Error('no module ' + n); }</script>
+<script src="../../main.js"></script>
+<script>
+(async () => {
+  const P = module.exports.default; const p = new P(window.__app, { id: 'chemedit-universal' }); await p.onload(); window.__plugin = p;
+  window.__ready = true;
+})().catch(e => { window.__err = String(e.stack || e); });
+</script></body></html>

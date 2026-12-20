@@ -7,6 +7,7 @@ import { ElnData, ElnCompound, Role, calculateEln, fmtMass, fmtVol, fmtMmol, fmt
 
 import { insertInSection, ElnCtx, StepModal, PhotoModal, ColumnModal, RecrystModal, AnalyticsModal, RisksModal, EquipmentModal, ElectroModal, ConclusionModal, insertIntoNote, nowHM, dateStamp, suggestHazards } from "./labbook";
 import { TlcModal } from "./tlc";
+import { attachToExperiment } from "./attachments";
 import { CompoundPicker } from "./lab";
 import { CalcPicker } from "./calcview";
 import { nmrBlock } from "./nmrview";
@@ -14,11 +15,12 @@ import { setSvg } from "../render/dom";
 import { errMsg } from "../chem/util";
 import { str, isRecord } from "../chem/util";
 import { yamlRecord } from "./blockopts";
-const STATUSES = ["Planned", "Running", "Work-up", "Purification", "Completed", "Failed", "On hold"];
+import { isoDate } from "./dates";
+export const STATUSES = ["Planned", "Running", "Work-up", "Purification", "Completed", "Failed", "On hold"];
 
 /** Quote unquoted SMILES values (they may contain '#', ':' or '[') before YAML parsing — same trick as ChemEdit 1.x. */
 export function parseElnYaml(source: string): ElnData {
-  const safe = source.replace(/^(\s*-?\s*smiles:\s*)(.*)$/gm, (m: string, pre: string, v: string) => {
+  const safe = source.replace(/^([ \t]*-?[ \t]*smiles:[ \t]*)(.*)$/gm, (m: string, pre: string, v: string) => {
     let s = v.trim();
     if (!s) return m;
     if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) return m;
@@ -269,6 +271,7 @@ export class ElnRenderer {
     b("clock", "Time", () => insertIntoNote(this.plugin.app, file, `(${/start/i.test(d.status ?? "") || d.status === "Running" ? "End" : "Start"}: ${nowHM()})`, "experimental", { date: true }), "Insert Start/End time stamp");
     b("scan-line", "TLC", () => new TlcModal(lc).open(), "TLC photo → Rf");
     b("camera", "Photo", () => new PhotoModal(lc).open());
+    b("paperclip", "Attach", () => attachToExperiment(lc), "Attach files: spectra (JCAMP-DX), Excel/CSV tables, PDFs, images, anything. Kept with the experiment and shown in the note.");
     b("filter", "Work-up", () => new StepModal(lc, "workup").open());
     b("columns-3", "Column", () => new ColumnModal(lc).open());
     b("snowflake", "Recryst.", () => new RecrystModal(lc).open());
@@ -487,14 +490,56 @@ ${charact}
 `;
 }
 
-export async function createExperimentFile(app: App, folder: string, code: string, content: string): Promise<TFile> {
+/** Folder note: ELN/EXP-001/EXP-001.md, the note named like its folder (same rule as the Folder Notes plugin). */
+export function isFolderNote(file: TFile): boolean { return !!file.parent && file.parent.path !== "/" && file.parent.name === file.basename; }
+/** Where photos, TLC images and attachments of an experiment go: its own folder, or the shared media folder. */
+export function mediaFolderFor(file: TFile, fallback: string): string { return isFolderNote(file) ? file.parent!.path : fallback; }
+/** The folder that holds the experiment (for a folder note: the folder around its own folder). */
+export function experimentParent(file: TFile): string {
+  const p = isFolderNote(file) ? file.parent!.parent : file.parent;
+  return !p || p.path === "/" ? "" : p.path;
+}
+
+/** New experiment note; with `asFolder` it is a folder note ELN/EXP-001/EXP-001.md. */
+export async function createExperimentFile(app: App, folder: string, code: string, content: string, asFolder = false): Promise<TFile> {
   const dir = normalizePath(folder || "/");
+  const pre = dir === "/" ? "" : dir + "/";
   if (dir !== "/" && !app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir).catch(() => {});
   const safe = code.replace(/[\\/:*?"<>|]/g, "-");
-  let path = normalizePath(`${dir === "/" ? "" : dir + "/"}${safe}.md`);
-  let n = 1;
-  while (app.vault.getAbstractFileByPath(path)) path = normalizePath(`${dir === "/" ? "" : dir + "/"}${safe}-${n++}.md`);
-  return app.vault.create(path, content);
+  const at = (name: string) => normalizePath(asFolder ? `${pre}${name}/${name}.md` : `${pre}${name}.md`);
+  let name = safe, n = 1;
+  while (app.vault.getAbstractFileByPath(at(name)) || (asFolder && app.vault.getAbstractFileByPath(normalizePath(pre + name)))) name = `${safe}-${n++}`;
+  if (asFolder) await app.vault.createFolder(normalizePath(pre + name)).catch(() => {});
+  return app.vault.create(at(name), content);
+}
+
+/**
+ * Move single-note experiments into their own folders (EXP-001.md → EXP-001/EXP-001.md), with the images and files
+ * the note embeds or links when they are not used by another note. Obsidian's own rename keeps every link right.
+ */
+export async function moveExperimentsToFolders(app: App, folder: string): Promise<{ moved: number; files: number; skipped: number }> {
+  const notes = app.vault.getMarkdownFiles().filter((f) => (!folder || f.path.startsWith(folder + "/")) && !isFolderNote(f));
+  let moved = 0, files = 0, skipped = 0;
+  for (const f of notes) {
+    const txt = await app.vault.cachedRead(f);
+    if (!/```eln\s*\n/.test(txt)) continue;
+    const base = f.parent && f.parent.path !== "/" ? f.parent.path + "/" : "";
+    const dir = normalizePath(base + f.basename);
+    if (app.vault.getAbstractFileByPath(dir)) { skipped++; continue; }
+    await app.vault.createFolder(dir);
+    // attachments only this note uses
+    const links = app.metadataCache.resolvedLinks;
+    for (const target of Object.keys(links[f.path] ?? {})) {
+      if (target.endsWith(".md")) continue;
+      const users = Object.entries(links).filter(([src, t]) => src !== f.path && t[target]).length;
+      const af = app.vault.getAbstractFileByPath(target);
+      if (users || !(af instanceof TFile)) continue;
+      try { await app.fileManager.renameFile(af, normalizePath(`${dir}/${af.name}`)); files++; } catch { /* leave it */ }
+    }
+    await app.fileManager.renameFile(f, normalizePath(`${dir}/${f.name}`));
+    moved++;
+  }
+  return { moved, files, skipped };
 }
 
 export function nextExperimentCode(app: App, folder: string, prefix: string): string {
@@ -514,4 +559,81 @@ export function elnFromDoc(doc: ChemDoc): ElnData {
   applySchemeToData(d, doc);
   if (d.reactants!.length) d.reactants![0].is_limiting = true;
   return d;
+}
+
+// ------------------------------------------------------------------ edit experiments from elsewhere (plans, dashboards)
+
+/** Locate the first ```eln block (line based — never crosses into neighbouring lines; CRLF safe). */
+function findEln(txt: string): { lines: string[]; eol: string; start: number; end: number; prefix: string; fence: string; body: string } | null {
+  const eol = txt.includes("\r\n") ? "\r\n" : "\n";
+  const lines = txt.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^([ \t]*(?:>[ \t]*)*)(`{3,}|~{3,})eln[ \t]*$/.exec(lines[i]);
+    if (!m) continue;
+    const prefix = m[1], fence = m[2];
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j].slice(prefix.length).trim();
+      if (l.startsWith(fence[0].repeat(fence.length)) && /^(`{3,}|~{3,})$/.test(l)) {
+        return { lines, eol, start: i, end: j, prefix, fence, body: lines.slice(i + 1, j).map((x) => (x.startsWith(prefix) ? x.slice(prefix.length) : x)).join("\n") };
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/** Read the first ```eln block of a note. */
+export async function readEln(app: App, file: TFile): Promise<ElnData | null> {
+  const b = findEln(await app.vault.cachedRead(file));
+  if (!b) return null;
+  try { return parseElnYaml(b.body); } catch { return null; }
+}
+
+/** Replace the body of the first ```eln block with `d`. */
+function withEln(b: NonNullable<ReturnType<typeof findEln>>, d: ElnData, after: string[] = []): string {
+  const body = elnYaml(d).replace(/\n$/, "").split("\n").map((l) => b.prefix + l);
+  const out = [...b.lines.slice(0, b.start + 1), ...body, ...b.lines.slice(b.end, b.end + 1), ...after, ...b.lines.slice(b.end + 1)];
+  return out.join(b.eol);
+}
+
+/** Change the first ```eln block of a note in place (and keep the front-matter status in step). */
+export async function updateElnInFile(app: App, file: TFile, mut: (d: ElnData) => void): Promise<boolean> {
+  let ok = false, status: string | undefined;
+  await app.vault.process(file, (txt) => {
+    const b = findEln(txt);
+    if (!b) return txt;
+    let d: ElnData;
+    try { d = parseElnYaml(b.body); } catch { return txt; }
+    // refuse to write back something that does not look like an ELN block (protects hand-written notes)
+    if (!d.reactants && !d.products && !d.code) return txt;
+    mut(d);
+    status = d.status;
+    ok = true;
+    return withEln(b, d);
+  });
+  if (ok && status) await app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => { if (fm.status !== undefined || fm.tags !== undefined) fm.status = status; });
+  return ok;
+}
+
+/** Repeat an experiment: same note with a new code, status Planned, results cleared. */
+export async function duplicateExperiment(app: App, file: TFile, prefix: string): Promise<TFile> {
+  const txt = await app.vault.read(file);
+  const d0 = await readEln(app, file);
+  const folder = experimentParent(file);
+  const pfx = (d0?.code ?? file.basename).replace(/-?\d+[a-z]?$/i, "") || prefix;
+  const code = nextExperimentCode(app, folder, pfx);
+  const date = isoDate();
+  let out = txt;
+  const b = findEln(out);
+  if (b && d0) {
+    const d: ElnData = JSON.parse(JSON.stringify(d0)) as ElnData;
+    d.code = code; d.date = date; d.status = "Planned";
+    delete d.started; delete d.finished;
+    for (const p of d.products ?? []) { delete p.mass_isolated; delete p.mmol_isolated; delete p.yield; }
+    out = withEln(b, d, ["", `> Repeat of [[${file.basename}]]`]);
+  }
+  out = out.replace(/^(#\s.*)$/m, (h) => h.split(file.basename).join(code));
+  const f = await createExperimentFile(app, folder, code, out, isFolderNote(file));
+  await app.fileManager.processFrontMatter(f, (fm: Record<string, unknown>) => { fm.status = "Planned"; fm.date = date; });
+  return f;
 }

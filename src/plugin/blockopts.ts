@@ -79,3 +79,30 @@ export async function writeBlockBody(app: App, el: HTMLElement, ctx: MarkdownPos
 export function yamlRecord(src: string): Record<string, unknown> {
   try { const v: unknown = parseYaml(src); return isRecord(v) ? v : {}; } catch { return {}; }
 }
+
+/**
+ * Replace the body of the code block that starts at `lineStart` in `sourcePath` (used by views that are not
+ * inside the note, e.g. full screen). The block's end is its own closing fence, so the body may grow or shrink.
+ */
+export async function writeBlockBodyAt(app: App, sourcePath: string, lineStart: number, body: string): Promise<boolean> {
+  const f = app.vault.getAbstractFileByPath(sourcePath);
+  if (!(f instanceof TFile)) return false;
+  let ok = false;
+  await app.vault.process(f, (txt) => {
+    const eol = txt.includes("\r\n") ? "\r\n" : "\n";
+    const L = txt.split(/\r?\n/);
+    const open = /^(\s*(?:>\s*)*)(`{3,}|~{3,})/.exec(L[lineStart] ?? "");
+    if (!open) return txt;
+    const prefix = open[1], fence = open[2];
+    let end = -1;
+    for (let i = lineStart + 1; i < L.length; i++) {
+      const t = L[i].slice(prefix.length).trim();
+      if (t.startsWith(fence[0].repeat(fence.length)) && /^(`{3,}|~{3,})\s*$/.test(t)) { end = i; break; }
+    }
+    if (end < 0) return txt;
+    L.splice(lineStart + 1, end - lineStart - 1, ...body.split("\n").map((l) => prefix + l));
+    ok = true;
+    return L.join(eol);
+  });
+  return ok;
+}

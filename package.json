@@ -1,13 +1,12 @@
 {
-  "name": "chemedit-new",
-  "version": "1.1.2",
-  "description": "Lightweight chemical structure editor plugin for Obsidian",
+  "name": "chemedit-universal",
+  "version": "1.11.0",
+  "description": "Chemical structure editor and lab workspace (ELN, inventory, LIMS) for Obsidian",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
     "build:offline": "tsc --noEmit -p tsconfig.offline.json && node esbuild.config.mjs production",
-    "demo": "esbuild test/harness.ts --bundle --format=iife --loader:.css=text --outfile=test/harness.js",
     "test": "esbuild test/engine.test.ts --bundle --platform=node --outfile=test/.engine.test.js && node test/.engine.test.js"
   },
   "keywords": [

@@ -1,0 +1,44 @@
+/* Attachments (spectra, tables, PDFs, images) and the image annotator */
+.ce-att{border:1px solid var(--background-modifier-border,var(--line,#ddd));border-radius:10px;margin:8px 0;overflow:hidden;background:var(--background-primary,var(--surface,#fff))}
+.ce-att-head{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--background-modifier-border,var(--line,#ddd));background:var(--background-secondary,var(--surface-2,#f6f6f8));font-size:13px}
+.ce-att-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ce-att-size{color:var(--text-muted,var(--muted,#777));font-size:12px}
+.ce-att-tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.ce-att-btn{font:inherit;font-size:12px;padding:2px 9px;border-radius:6px;border:1px solid var(--background-modifier-border,var(--line,#ccc));background:var(--background-primary,var(--surface,#fff));color:inherit;cursor:pointer}
+.ce-att-btn:hover{border-color:var(--interactive-accent,var(--accent,#5b5bd6))}
+.ce-att-body{padding:6px}
+.ce-att-meta,.ce-att-cap{padding:4px 10px 8px;color:var(--text-muted,var(--muted,#777));font-size:12px}
+.ce-att-img{max-width:100%;max-height:520px;display:block;margin:0 auto}
+.ce-att-pdf{width:100%;border:0}
+.ce-att-err{color:var(--color-red,#c33);padding:8px}
+.ce-att-file{color:var(--text-muted,var(--muted,#777));padding:8px;font-size:13px}
+.ce-att-plot{position:relative;user-select:none;cursor:crosshair}
+.ce-att-svg{width:100%;height:auto;display:block}
+.ce-att-svg .ax{stroke:currentColor;opacity:.6}
+.ce-att-svg .tk{font-size:11px;fill:currentColor;opacity:.75}
+.ce-att-svg .lb{font-size:12px;fill:currentColor;opacity:.85}
+.ce-att-svg .tt{font-size:12px;fill:currentColor;opacity:.6}
+.ce-att-svg .ln{fill:none;stroke:var(--interactive-accent,var(--accent,#2b59c3));stroke-width:1.1;vector-effect:non-scaling-stroke}
+.ce-att-band{position:absolute;top:0;bottom:0;display:none;background:rgba(80,110,220,.15);border-left:1px solid rgba(80,110,220,.6);border-right:1px solid rgba(80,110,220,.6);pointer-events:none}
+.ce-att-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:0 0 6px}
+.ce-att-tabs:empty{display:none}
+.ce-att-tabs button{font:inherit;font-size:12px;padding:2px 10px;border-radius:6px;border:1px solid var(--background-modifier-border,var(--line,#ccc));background:transparent;color:inherit;cursor:pointer}
+.ce-att-tabs button.on{background:var(--interactive-accent,var(--accent,#5b5bd6));color:#fff;border-color:transparent}
+.ce-att-scroll{overflow:auto}
+.ce-att-table{border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+.ce-att-table th,.ce-att-table td{border:1px solid var(--background-modifier-border,var(--line,#ddd));padding:2px 8px;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.ce-att-table th{background:var(--background-secondary,var(--surface-2,#f6f6f8));color:var(--text-muted,var(--muted,#777));font-weight:500;position:sticky;top:0}
+.ce-att-table tr th:first-child{position:sticky;left:0}
+.ce-att-table td.num{text-align:right}
+.ce-ann{display:flex;flex-direction:column;gap:8px;width:min(860px,84vw);max-width:100%}
+.ce-ann-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ce-ann-b{font:inherit;min-width:32px;height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--background-modifier-border,var(--line,#ccc));background:var(--background-primary,var(--surface,#fff));color:inherit;cursor:pointer}
+.ce-ann-b.on{background:var(--interactive-accent,var(--accent,#5b5bd6));color:#fff;border-color:transparent}
+.ce-ann-c{width:22px;height:22px;border-radius:50%;border:2px solid var(--background-modifier-border,#ccc);cursor:pointer;padding:0}
+.ce-ann-c.on{outline:2px solid var(--interactive-accent,var(--accent,#5b5bd6));outline-offset:2px}
+.ce-ann-w{font:inherit;height:30px;border-radius:6px}
+.ce-ann-sep{width:1px;height:22px;background:var(--background-modifier-border,#ccc);margin:0 4px}
+.ce-ann-holder{overflow:auto;max-height:70vh;display:flex;justify-content:center}
+.ce-ann-canvas{max-width:100%;max-height:68vh;cursor:crosshair;touch-action:none;border-radius:6px}
+.ce-att.has-width{max-width:100%}
+.ce-att-band.is-on{display:block}

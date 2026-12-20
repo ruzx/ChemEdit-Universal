@@ -1,36 +1,77 @@
-# Builds the plugin on a version tag, attests the release assets (GitHub artifact
-# attestations / build provenance) and publishes a GitHub release.
-# Requires a committed package-lock.json (run `npm install` once and commit it).
-name: Release
+# Builds the ChemEdit Universal Obsidian plugin.
+#   Actions → "Release Obsidian Plugin" → Run workflow → download main.js, manifest.json, styles.css from the run (Artifacts)
+#   Push a tag equal to the manifest version, e.g. 1.11.0 (no "v")
+#                                       → also makes a DRAFT release with the three plugin files.
+#                                         Publish it on the Releases page: Obsidian picks up the update,
+#                                         and Zenodo archives it and gives the version a DOI.
+name: Release Obsidian Plugin
 
 on:
+  workflow_dispatch:
   push:
-    tags: ["*"]
+    tags: ["*.*.*"]
 
 permissions:
-  contents: write      # create the release
-  id-token: write      # sign the attestation
-  attestations: write  # store the attestation
+  contents: write
+  id-token: write
+  attestations: write
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run build
+
+      - name: Install (exactly what package-lock.json says)
+        run: npm ci
+
+      - name: Build (type check + bundle)
+        run: npm run build
+
+      - name: Engine tests
+        run: npm test
+
+      - name: Check tag matches manifest.json version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          V=$(node -p "require('./manifest.json').version")
+          if [ "$V" != "${{ github.ref_name }}" ]; then
+            echo "::error::Tag ${{ github.ref_name }} but manifest.json says $V. Obsidian needs them to be the same."
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chemedit-universal-obsidian-plugin
+          path: |
+            main.js
+            manifest.json
+            styles.css
+
       - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/')
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             main.js
-            styles.css
             manifest.json
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
+            styles.css
+
+      - name: Draft release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          name: ChemEdit Universal ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            Install: put `main.js`, `manifest.json` and `styles.css` in `<vault>/.obsidian/plugins/chemedit-universal/`, or update from Obsidian → Community plugins.
+          files: |
+            main.js
+            manifest.json
+            styles.css

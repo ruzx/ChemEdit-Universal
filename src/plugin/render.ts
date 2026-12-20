@@ -6,12 +6,14 @@ import { parseAny, docToSmiles, docToMolfile, docToNative, computeProperties, fo
 import { EditorResult } from "./modal";
 import { setSvg, setRich } from "../render/dom";
 import { errMsg } from "../chem/util";
+import { parseEmbedSize } from "../attach/inbox";
 
-export type BlockLang = "smiles" | "mol" | "chemedit";
-export const BLOCK_LANGS: Record<string, BlockLang> = { smiles: "smiles", smi: "smiles", mol: "mol", molfile: "mol", chemedit: "chemedit" };
+export type BlockLang = "smiles" | "mol" | "chemedit" | "cdxml" | "ket";
+/** Code-block languages rendered as structures. ```cdxml (ChemDraw) and ```ket (Ketcher) keep their format when edited. */
+export const BLOCK_LANGS: Record<string, BlockLang> = { smiles: "smiles", smi: "smiles", mol: "mol", molfile: "mol", chemedit: "chemedit", cdxml: "cdxml", ket: "ket" };
 
 export function langFor(format: string): BlockLang {
-  return format === "mol" ? "mol" : format === "chemedit" ? "chemedit" : "smiles";
+  return format === "mol" ? "mol" : format === "chemedit" ? "chemedit" : format === "cdxml" ? "cdxml" : format === "ket" ? "ket" : "smiles";
 }
 
 /** Serialise a result for a given block language; SMILES falls back to chemedit when text is present. */
@@ -19,6 +21,7 @@ export function contentFor(lang: BlockLang, r: EditorResult): { lang: BlockLang;
   if (lang === "smiles" && r.hasText) return { lang: "chemedit", content: r.native, note: "Drawing contains text, saved as a ChemEdit drawing block." };
   if (lang === "smiles") return { lang, content: r.smiles };
   if (lang === "mol") return { lang, content: r.molfile };
+  if (lang === "cdxml" || lang === "ket") return { lang, content: serialize(r.doc, lang) };
   return { lang, content: r.native };
 }
 
@@ -92,7 +95,7 @@ export class StructureView {
   async codeBlock(lang: BlockLang, source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
     let doc: ChemDoc | null = null;
     let err = "";
-    try { doc = parseAny(source, lang === "smiles" ? "smiles" : lang === "mol" ? "mol" : "chemedit"); }
+    try { doc = parseAny(source, lang); }
     catch (e) { err = errMsg(e); }
     const edit = () => this.plugin.openEditor(doc && !isEmpty(doc) ? doc : source, async (r) => {
       await this.writeBack(el, ctx, lang, r);
@@ -107,7 +110,8 @@ export class StructureView {
       onEdit: edit,
       menuExtras: (m) => {
         m.addSeparator();
-        for (const [l, title] of [["smiles", "Convert block to SMILES"], ["chemedit", "Convert block to ChemEdit drawing"], ["mol", "Convert block to Molfile"]] as const) {
+        m.addItem((i) => i.setTitle("Copy as CDXML (paste into ChemDraw)").setIcon("copy").onClick(() => this.copy(serialize(doc, "cdxml"), "CDXML copied")));
+        for (const [l, title] of [["smiles", "Convert block to SMILES"], ["chemedit", "Convert block to ChemEdit drawing"], ["mol", "Convert block to Molfile"], ["cdxml", "Convert block to ChemDraw CDXML"], ["ket", "Convert block to Ketcher KET"]] as const) {
           if (l === lang) continue;
           m.addItem((i) => i.setTitle(title).setIcon("replace").onClick(() => {
             const d = doc;
@@ -211,6 +215,11 @@ export class ChemFileEmbed extends Component {
     const data = await this.plugin.app.vault.read(this.file);
     this.containerEl.empty();
     this.containerEl.addClass("chemedit-embed");
+    // ![[file.cdxml|400x300]]: Obsidian puts the size on the embed element (width/height or the alt text)
+    const host = this.containerEl.closest<HTMLElement>(".internal-embed") ?? this.containerEl;
+    const sz = { ...parseEmbedSize(host.getAttribute("alt")), ...(host.getAttribute("width") ? { width: parseInt(host.getAttribute("width")!, 10) } : {}), ...(host.getAttribute("height") ? { height: parseInt(host.getAttribute("height")!, 10) } : {}) };
+    if (sz.width) { this.containerEl.setCssStyles({ width: sz.width + "px" }); this.containerEl.addClass("has-width"); }
+    if (sz.height) { this.containerEl.setCssStyles({ maxHeight: sz.height + "px" }); this.containerEl.addClass("has-size"); }
     let doc: ChemDoc;
     try { doc = parseAny(data, formatForExtension(this.file.extension)); }
     catch (e) { this.containerEl.createDiv({ cls: "chemedit-error", text: `⚠ ${this.file.name}: ${errMsg(e)}` }); return; }

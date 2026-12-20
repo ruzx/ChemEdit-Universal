@@ -71,8 +71,9 @@ export function expandAbbreviations(src: ChemDoc, only?: Set<number>): ChemDoc {
     const v = { x: cx - f0.x, y: cy - f0.y };
     const ang = Math.atan2(dy, dx) - Math.atan2(v.y, v.x || 1e-9);
     const scale = 1;
+    const x0 = f0.x, y0 = f0.y; // f0 itself moves in the loop below
     for (const a of frag.atoms) {
-      const rx = (a.x - f0.x) * scale, ry = (a.y - f0.y) * scale;
+      const rx = (a.x - x0) * scale, ry = (a.y - y0) * scale;
       a.x = lab.x + rx * Math.cos(ang) - ry * Math.sin(ang);
       a.y = lab.y + rx * Math.sin(ang) + ry * Math.cos(ang);
     }

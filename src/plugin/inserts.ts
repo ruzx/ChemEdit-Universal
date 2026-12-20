@@ -12,6 +12,7 @@ export const BLOCK_ITEMS: BlockItem[] = [
   { name: "Synthesis plan (mind map)", desc: "synthesis-plan — [[EXP-001]] -> [[EXP-002]], SMILES and labels", make: (p) => SYNTH_PLAN_EXAMPLE.replace("path: ELN", "path: " + p.settings.elnFolder) },
   { name: "Synthesis map (from experiments)", desc: "synthesis-map — automatic route map of the ELN", make: () => "```synthesis-map\nview: sequences\nheight: 520\n```\n" },
   { name: "Structure gallery of a folder", desc: "chem-gallery — every .mol/.sdf/.cdxml/… and smiles block in a folder", make: () => "```chem-gallery\npath: Chem\n```\n" },
+  { name: "Status board (experiments by status)", desc: "eln-board — drag cards between Planned / Running / … / Completed, project progress, to-dos", make: (p) => "```eln-board\npath: " + p.settings.elnFolder + "\n```\n" },
   { name: "Experiment gallery", desc: "eln-gallery — experiment cards with scheme, status and yield", make: (p) => "```eln-gallery\npath: " + p.settings.elnFolder + "\n```\n" },
   { name: "Inventory table", desc: "chem-db type: inventory — stock, location, check-out, CSV import", make: (p) => "```chem-db\ntype: inventory\nfolder: " + (p.settings.labFolders?.inventory ?? "Inventory") + "\n```\n" },
   { name: "Compound library", desc: "chem-db type: compounds", make: (p) => "```chem-db\ntype: compounds\nfolder: " + (p.settings.labFolders?.compounds ?? "Library") + "\n```\n" },

@@ -382,7 +382,7 @@ export const XEC_ROUND2: HteData = {
   analysis: { method: "hplc", rf: 1, is_eq: 0.33, timepoints: ["16 h"] }, runs: [],
 };
 
-export const BLANK_HTE: HteData = { type: "hte", title: "", plate: "24", scale_mmol: 0.05, volume_ul: 250, overage_percent: 10, solvent: "", stock_ul: 25, batch_size: 6, fixed: [], factors: [{ name: "variable 1", levels: [{ name: "A" }, { name: "B" }] }], runs: [], analysis: { method: "hplc", rf: 1, is_eq: 0.33 } };
+export const BLANK_HTE: HteData = { type: "hte", title: "", plate: "4", scale_mmol: 0.05, volume_ul: 250, overage_percent: 10, solvent: "", stock_ul: 25, batch_size: 6, fixed: [{ name: "", eq: 1, limiting: true }], factors: [{ name: "", levels: [{ name: "" }, { name: "" }] }, { name: "", levels: [{ name: "" }, { name: "" }] }], runs: [], analysis: { method: "yield" } };
 
 export const HTE_PRESETS: Array<{ id: string; title: string; desc: string; data: HteData }> = [
   { id: "xec1", title: "XEC — 6 Ni catalyst systems", desc: "Your first test: one variable, master mix, control vial, 2 timepoints", data: XEC_CATSYS },

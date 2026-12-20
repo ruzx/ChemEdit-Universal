@@ -5,7 +5,8 @@ import { App, FuzzySuggestModal, MarkdownPostProcessorContext, Menu, Notice, TFi
 import type ChemEditPlugin from "./main";
 import { CALCS, CALC_BY_ID, CalcDef, CalcData, Row, Field, Plot, n } from "../chem/calcs";
 import { HteView } from "./hteview";
-import { XEC_EXAMPLE, XEC_CATSYS } from "../chem/hte";
+import { PlateView } from "./plateview";
+import { BLANK_HTE } from "../chem/hte";
 import { computeProperties } from "../chem/props";
 import { parseAny } from "../chem/index";
 import { setSvg } from "../render/dom";
@@ -76,7 +77,19 @@ export class CalcRenderer {
     const save = () => { void this.save(el, ctx, d); };
     if (type === "matrix" || type === "hte") {
       if (type === "matrix") { const conv = HteView.fromMatrix(d); for (const k of Object.keys(d)) delete d[k]; Object.assign(d, conv); }
-      new HteView(d, save, ctx.sourcePath + "|" + str(d.title), this.plugin).render(box);
+      const key = ctx.sourcePath + "|" + str(d.title);
+      const drawHte = () => {
+        box.empty();
+        if (str(d.mode) === "advanced") {
+          const bar = box.createDiv({ cls: "ce-pl-bar" });
+          const b = bar.createEl("button", { cls: "ce-pl-adv", text: "← Simple plate view" });
+          b.onclick = () => { delete d.mode; save(); drawHte(); };
+          new HteView(d, save, key, this.plugin).render(box.createDiv());
+        } else {
+          new PlateView(d, save, key, this.plugin, () => { d.mode = "advanced"; save(); drawHte(); }).render(box);
+        }
+      };
+      drawHte();
       return;
     }
     const def = CALC_BY_ID.get(type);
@@ -103,7 +116,7 @@ export class CalcRenderer {
         m.addSeparator();
         for (const c of CALCS.filter((x) => x.group === g)) m.addItem((i) => i.setTitle(`${g} · ${c.title}`).setIcon(c.icon).onClick(() => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, { type: c.id }, JSON.parse(JSON.stringify(c.example)) as CalcData); save(); }));
       }
-      m.addItem((i) => i.setTitle("HTE reaction array").setIcon("grid-3x3").onClick(() => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, JSON.parse(JSON.stringify(XEC_EXAMPLE)) as CalcData); save(); }));
+      m.addItem((i) => i.setTitle("HTE plate screen").setIcon("grid-3x3").onClick(() => { for (const k of Object.keys(d)) delete d[k]; Object.assign(d, JSON.parse(JSON.stringify(BLANK_HTE)) as CalcData); save(); }));
       m.showAtMouseEvent(e);
     };
   }
@@ -224,7 +237,7 @@ export class CalcRenderer {
 /** "Insert calculator" picker. */
 export class CalcPicker extends FuzzySuggestModal<{ id: string; title: string; group: string; desc: string }> {
   constructor(app: App, private onPick: (block: string) => void) { super(app); this.setPlaceholder("Calculator: qNMR, faradaic efficiency, calibration, PCR, DP/Mn…"); }
-  getItems() { return [...CALCS.map((c) => ({ id: c.id, title: c.title, group: c.group, desc: c.desc })), { id: "hte", title: "HTE planner (plate, recipe, Bayesian next batch)", group: "HTE", desc: "Visual vial/plate screen with stock solutions, prep step, HPLC yields and Bayesian suggestions." }]; }
+  getItems() { return [...CALCS.map((c) => ({ id: c.id, title: c.title, group: c.group, desc: c.desc })), { id: "hte", title: "HTE plate screen", group: "HTE", desc: "Rows x columns plate map: what varies, what is in every well, the yields and the dispense list." }]; }
   getItemText(i: { title: string; group: string; desc: string }) { return `${i.group} · ${i.title} — ${i.desc}`; }
   onChooseItem(i: { id: string }) {
     this.onPick(calcBlock(i.id));
@@ -232,7 +245,7 @@ export class CalcPicker extends FuzzySuggestModal<{ id: string; title: string; g
 }
 
 export function insertCalc(app: App, editor: Editor) { new CalcPicker(app, (b) => editor.replaceSelection(b)).open(); }
-export function calcBlock(id: string) { if (id === "hte" || id === "matrix") return "```chem-calc\n" + stringifyYaml(XEC_CATSYS) + "```\n"; const ex = CALC_BY_ID.get(id)!.example; return "```chem-calc\n" + stringifyYaml({ type: id, ...ex }) + "```\n"; }
+export function calcBlock(id: string) { if (id === "hte" || id === "matrix") return "```chem-calc\n" + stringifyYaml(BLANK_HTE) + "```\n"; const ex = CALC_BY_ID.get(id)!.example; return "```chem-calc\n" + stringifyYaml({ type: id, ...ex }) + "```\n"; }
 
 /** Table rows of a calculator (created on demand when `create`). */
 function rowsOf(d: CalcData, k: string, create = false): Row[] {

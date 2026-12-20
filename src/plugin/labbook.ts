@@ -2,6 +2,7 @@
 // General Remarks → Chemicals & Equipment → Experimental → Work-up/Purification → Analytical Data → Conclusion.
 // Everything inserts plain Markdown into the right section of the experiment note, so it also works on mobile.
 
+import { mediaFolderFor } from "./eln";
 import { App, Modal, Notice, TFile, normalizePath } from "obsidian";
 import type ChemEditPlugin from "./main";
 import { ElnData, ElnCalc, CalcRow, fmtMass, fmtMmol, fmtVol, fmtEq } from "../chem/eln";
@@ -612,7 +613,7 @@ export class PhotoModal extends Modal {
     go.onclick = async () => {
       if (!this.blob) { new Notice("Take or choose a photo first"); return; }
       const code = (this.ctx.data.code || this.ctx.file.basename).replace(/[\\/:*?"<>|\s]/g, "_");
-      const f = await saveBinary(this.app, this.ctx.plugin.settings.elnMediaFolder, `Photo_${code}_${fileStamp()}.jpg`, this.blob);
+      const f = await saveBinary(this.app, mediaFolderFor(this.ctx.file, this.ctx.plugin.settings.elnMediaFolder), `Photo_${code}_${fileStamp()}.jpg`, this.blob);
       await insertIntoNote(this.app, this.ctx.file, `![[${f.name}|320]]\n*${nowHM()}${this.caption ? " — " + this.caption : ""}*`, this.section, { date: this.section === "experimental" });
       this.close();
     };

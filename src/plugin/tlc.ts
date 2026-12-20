@@ -2,6 +2,7 @@
 // baseline/front + spot detection → Rf, lane labels, solvent system & stain chips →
 // annotated PNG + template-formatted line inserted into the experiment note.
 
+import { mediaFolderFor } from "./eln";
 import { Modal, Notice } from "obsidian";
 import { Img, Pt, Spot, detectPlate, warp, warpSize, contrastMap, detectLines, detectSpots, clusterLanes, rfValue } from "../tlc/image";
 import { errMsg } from "../chem/util";
@@ -322,7 +323,7 @@ export class TlcModal extends Modal {
     this.paintPlate(c.getContext("2d")!, c.width, c.height, false);
     const blob: Blob = await new Promise((ok, err) => c.toBlob((b) => (b ? ok(b) : err(new Error("encode"))), "image/png"));
     const code = (this.ctx.data.code || this.ctx.file.basename).replace(/[\\/:*?"<>|\s]/g, "_");
-    const f = await saveBinary(this.app, this.ctx.plugin.settings.elnMediaFolder, `TLC_${code}_${fileStamp()}.png`, blob);
+    const f = await saveBinary(this.app, mediaFolderFor(this.ctx.file, this.ctx.plugin.settings.elnMediaFolder), `TLC_${code}_${fileStamp()}.png`, blob);
     await this.ctx.plugin.saveSettings();
     await insertIntoNote(this.app, this.ctx.file, `${this.text()}\n   ![[${f.name}|180]]`, this.section, { numbered: this.section === "experimental", date: true });
     this.close();

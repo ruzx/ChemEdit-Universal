@@ -70,8 +70,11 @@ export function parseMolfile(text: string): ChemDoc {
     const hcode = parseInt(l.slice(42, 45)) || 0;
     let label: string | undefined;
     if (sym === "R" || sym === "R#" || sym === "A" || sym === "Q" || sym === "L") { label = sym === "R#" ? "R" : sym; sym = "*"; }
-    if (sym === "D") sym = "H";
+    // deuterium / tritium are hydrogen isotopes (ChemDraw writes them as D / T)
+    const isoH = sym === "D" ? 2 : sym === "T" ? 3 : 0;
+    if (isoH) sym = "H";
     const a = addAtom(doc, sym, x, -y, { charge: CODE_CHG[chg] ?? 0 });
+    if (isoH) a.isotope = isoH;
     if (label) a.label = label;
     if (hcode > 0) a.hCount = hcode - 1;
     ids.push(a.id);

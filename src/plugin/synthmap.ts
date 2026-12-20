@@ -48,9 +48,16 @@ export class PanZoom {
   onZoom: () => void = () => {};
   private pts = new Map<number, { x: number; y: number }>();
   private pinch0: { d: number; k: number; cx: number; cy: number; x: number; y: number } | null = null;
-  constructor(public vp: HTMLElement, public stage: HTMLElement) {
+  /**
+   * wheel: "canvas" — the wheel moves the drawing (Ctrl/⌘+wheel and pinch zoom);
+   *        "page"   — the wheel scrolls the note as usual, only Ctrl/⌘+wheel (and pinch) zoom.
+   * panFilter: which pointer-downs may start a pan (e.g. edit mode: only middle/right button or Space).
+   */
+  constructor(public vp: HTMLElement, public stage: HTMLElement, private opts: { wheel?: "canvas" | "page"; panFilter?: (e: PointerEvent) => boolean } = {}) {
     vp.addEventListener("pointerdown", (e) => {
-      if ((e.target as HTMLElement).closest("button,select,input")) return;
+      if ((e.target as HTMLElement).closest("button,select,input,textarea")) return;
+      if (this.opts.panFilter && !this.opts.panFilter(e) && e.pointerType === "mouse") return;
+      if (e.button === 1) e.preventDefault(); // no autoscroll on middle-drag
       this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.moved = false;
       if (this.pts.size === 2) { const [a, b] = [...this.pts.values()]; this.pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), k: this.k, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, x: this.x, y: this.y }; }
     });
@@ -72,10 +79,19 @@ export class PanZoom {
     const up = (e: PointerEvent) => { this.pts.delete(e.pointerId); if (this.pts.size < 2) this.pinch0 = null; };
     vp.addEventListener("pointerup", up); vp.addEventListener("pointercancel", up);
     vp.addEventListener("wheel", (e) => {
-      e.preventDefault();
+      const zoom = e.ctrlKey || e.metaKey; // trackpad pinch arrives as ctrl+wheel
       const r = vp.getBoundingClientRect();
-      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY) / 2) { this.x -= e.deltaX; this.y -= e.deltaY; this.apply(); return; }
-      this.zoomAt(this.k * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+      if (this.opts.wheel === "page" && !zoom) return; // let the note scroll
+      e.preventDefault();
+      if (!zoom && this.opts.wheel === "canvas") {
+        // a normal scroll: vertical wheel moves up/down, Shift or a sideways swipe moves left/right
+        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX, dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+        const m = e.deltaMode === 1 ? 16 : 1;
+        this.x -= dx * m; this.y -= dy * m; this.apply(); this.onZoom();
+        return;
+      }
+      if (!zoom && Math.abs(e.deltaX) > Math.abs(e.deltaY) / 2) { this.x -= e.deltaX; this.y -= e.deltaY; this.apply(); return; }
+      this.zoomAt(this.k * Math.exp(-e.deltaY * (zoom ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
   }
   zoomAt(k: number, cx: number, cy: number) {
@@ -83,7 +99,9 @@ export class PanZoom {
     this.x = cx - ((cx - this.x) * k) / this.k; this.y = cy - ((cy - this.y) * k) / this.k; this.k = k;
     this.apply(); this.onZoom();
   }
-  apply() { this.stage.setCssStyles({ transform: `translate(${this.x}px, ${this.y}px) scale(${this.k})` }); }
+  /** called after every pan / zoom (minimaps) */
+  onApply: () => void = () => {};
+  apply() { this.stage.setCssStyles({ transform: `translate(${this.x}px, ${this.y}px) scale(${this.k})` }); this.onApply(); }
   fitRect(x0: number, y0: number, w: number, h: number, pad = 30, maxK = 1.1) {
     const vw = this.vp.clientWidth || 800, vh = this.vp.clientHeight || 500;
     this.k = Math.min(maxK, Math.max(0.1, Math.min((vw - 2 * pad) / Math.max(w, 1), (vh - 2 * pad) / Math.max(h, 1))));
@@ -356,7 +374,7 @@ export class SynthesisMap {
       tx.createDiv({ cls: "ce-rm-stepid", text: `${segLabel(st.seq)}${st.idx}` });
       tx.createDiv({ cls: "ce-rm-stepsub", text: st.runs.length > 1 ? `${st.runs.length} runs` : st.runs[0]?.code ?? "" });
       if (focus) tx.createDiv({ cls: "ce-rm-stepsub is-here", text: "you are here" });
-      el.onclick = (e) => { if (this.pz.moved) return; e.stopPropagation(); this.selStep = st.id; this.selNode = null; this.stage.querySelectorAll(".is-sel").forEach((x) => (x as HTMLElement).removeClass("is-sel")); el.addClass("is-sel"); this.drawSide(); };
+      el.onclick = (e) => { if (this.pz.moved) return; e.stopPropagation(); this.selStep = st.id; this.selNode = null; this.stage.querySelectorAll(".is-sel").forEach((x) => (x as HTMLElement).removeClass("is-sel")); el.addClass("is-sel"); this.drawSide(); const top = [...st.runs].sort((a, b) => (b.yieldPct ?? -1) - (a.yieldPct ?? -1))[0]; if (top) this.plugin.app.workspace.trigger("chemedit:context", top.path); };
     }
     if (this.hl.size) stage.addClass("has-hl");
     if (this.q) this.applySearch();

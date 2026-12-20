@@ -1,10 +1,11 @@
 // Full-tab views: editor for .mol/.chemedit/.smi/.rxn/.cdxml/.ket, and a record gallery for .sdf files.
-import { TextFileView, WorkspaceLeaf, debounce, Notice } from "obsidian";
+import { TextFileView, TFile, WorkspaceLeaf, debounce, Notice } from "obsidian";
 import type ChemEditPlugin from "./main";
 import { ChemEditor } from "../editor/editor";
 import { parseAny, docToMolfile, docToNative, docToSmiles, formatForExtension, serialize, parseSdf, writeSdf, SdfRecord } from "../chem/index";
 import { setSvg } from "../render/dom";
 import { errMsg } from "../chem/util";
+import { readClip } from "./clipboard";
 
 export const CHEM_VIEW_TYPE = "chemedit-file-view";
 
@@ -12,17 +13,43 @@ export class ChemFileView extends TextFileView {
   private editor: ChemEditor | null = null;
   private loading = false;
   private records: SdfRecord[] | null = null;
+  /** unsaved edits (only when autosave is off for this file) */
+  private ceDirty = false;
+  private ceSaving = false;
+  private ceSaveAction: HTMLElement | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: ChemEditPlugin) { super(leaf); }
 
   getViewType() { return CHEM_VIEW_TYPE; }
-  getDisplayText() { return this.file?.basename ?? "Structure"; }
+  getDisplayText() { return (this.ceDirty ? "● " : "") + (this.file?.basename ?? "Structure"); }
+  /** Autosave off for this file? (setting "Saving structure files") */
+  private get ceManual() {
+    const m = this.plugin.settings.fileSave ?? "notChemDraw";
+    return m === "manual" || (m === "notChemDraw" && (this.ext === "cdxml" || this.ext === "cdx"));
+  }
+  private setDirty(v: boolean) {
+    if (this.ceDirty === v) return;
+    this.ceDirty = v;
+    (this.leaf as unknown as { updateHeader?: () => void }).updateHeader?.();
+    this.ceSaveAction?.toggleClass("is-active", v);
+  }
+  /** Write the drawing to the file now (Ctrl/⌘+S, the save button, or the "Save structure file" command). */
+  async saveNow() {
+    if (!this.editor || this.records) return;
+    this.ceSaving = true;
+    try { this.data = this.getViewData(); await this.save(); } finally { this.ceSaving = false; }
+    this.setDirty(false);
+  }
+  /** True when this view has unsaved edits. */
+  get hasUnsaved() { return this.ceDirty; }
   getIcon() { return "hexagon"; }
   private get ext() { return (this.file?.extension ?? "mol").toLowerCase(); }
 
   getViewData(): string {
     if (this.records) return writeSdf(this.records);
     if (!this.editor) return this.data;
+    // autosave off: the file keeps its last saved text until you save explicitly
+    if (this.ceManual && !this.ceSaving) return this.data;
     const doc = this.editor.getDoc();
     const f = formatForExtension(this.ext);
     if (f === "chemedit") return docToNative(doc);
@@ -41,16 +68,23 @@ export class ChemFileView extends TextFileView {
       this.contentEl.empty();
       this.contentEl.addClass("chemedit-fileview");
       const save = debounce(() => { if (!this.loading) this.requestSave(); }, 400, true);
+      if (!this.ceSaveAction) {
+        this.ceSaveAction = this.addAction("save", "Save (Ctrl/⌘+S)", () => { void this.saveNow(); });
+        this.registerDomEvent(this.contentEl, "keydown", (e: KeyboardEvent) => {
+          if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); void this.saveNow(); }
+        }, { capture: true });
+      }
       this.editor = new ChemEditor(this.contentEl, {
         colorAtoms: this.plugin.settings.colorAtoms,
-        injectCss: false,
+        readClipboard: async (e) => (await readClip(e)).doc ?? null,
         resolveName: this.plugin.settings.nameLookup ? (n) => this.plugin.resolveName(n) : undefined,
         saveFile: (n, d) => { void this.plugin.saveExport(n, d); },
-        onChange: () => save(),
+        onChange: () => { if (this.loading) return; if (this.ceManual) this.setDirty(true); else save(); },
       });
     }
     try {
       if (data.trim()) this.editor.setDoc(parseAny(data, formatForExtension(this.ext)), false);
+      this.setDirty(false);
     } catch (e) {
       this.editor.toast("Could not read file: " + errMsg(e));
     }
@@ -85,6 +119,12 @@ export class ChemFileView extends TextFileView {
   }
 
   clear(): void { this.records = null; this.editor?.setDoc("", false); }
+
+  async onUnloadFile(file: TFile) {
+    if (this.ceDirty) new Notice(`${file.basename}: unsaved changes were not saved (autosave is off for this file).`, 8000);
+    this.setDirty(false);
+    await super.onUnloadFile(file);
+  }
 
   async onClose() {
     this.editor?.destroy();

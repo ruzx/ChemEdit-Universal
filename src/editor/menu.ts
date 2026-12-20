@@ -15,20 +15,27 @@ export class PopupMenu {
 
   get open() { return this.els.length > 0; }
 
-  show(items: MenuEntry[], x: number, y: number) {
+  /** `header`: extra content shown above the first level (e.g. the editor's quick palette). */
+  show(items: MenuEntry[], x: number, y: number, header?: HTMLElement) {
     this.close();
-    this.level(items, x, y, 0);
+    this.level(items, x, y, 0, undefined, header);
     window.setTimeout(() => {
       this.host.ownerDocument.addEventListener("pointerdown", this.onDocDown, true);
       this.host.ownerDocument.addEventListener("keydown", this.onKey, true);
     }, 0);
   }
 
-  private level(items: MenuEntry[], x: number, y: number, depth: number, parentItem?: HTMLElement) {
+  private level(items: MenuEntry[], x: number, y: number, depth: number, parentItem?: HTMLElement, header?: HTMLElement) {
     // drop deeper levels
     while (this.els.length > depth) this.els.pop()!.remove();
     const doc = this.host.ownerDocument;
     const m = htmlEl(doc, "div", "ce-menu");
+    if (header) {
+      m.appendChild(header);
+      // moving into the palette closes any open submenu
+      header.addEventListener("pointerenter", () => { while (this.els.length > depth + 1) this.els.pop()!.remove(); });
+      if (items.length) htmlEl(doc, "div", "ce-menu-sep", m);
+    }
     for (const it of items) {
       if (it === "-") { htmlEl(doc, "div", "ce-menu-sep", m); continue; }
       const row = htmlEl(doc, "div");

@@ -1,0 +1,32 @@
+{
+  "title": "ChemEdit Universal: chemical structure editor and lab workspace for Obsidian",
+  "upload_type": "software",
+  "description": "<p>ChemEdit Universal is a plugin for the Obsidian note-taking app that draws, edits and renders chemical structures and reactions with its own dependency-free TypeScript engine, on desktop and mobile. It reads and writes SMILES, Molfile, SDF, RXN, CDXML, KET, CML, Mol2, XYZ and PDB, exports SVG and PNG, and renders structures in notes, Canvas and Excalidraw. It also provides a lab workspace: an electronic lab notebook with lab-book helpers and TLC photo analysis, compound library, inventory, orders, equipment and protocols with text and substructure search, a status board, attachments (JCAMP-DX spectra, spreadsheets, PDFs), lab calculators, an HTE plate planner, NMR prediction, synthesis maps and plans, and Supporting Information drafts.</p>",
+  "creators": [
+    {
+      "name": "Sitdikov, Ruzal",
+      "orcid": "0000-0002-1362-3819"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "chemistry",
+    "chemical structure editor",
+    "Obsidian",
+    "electronic lab notebook",
+    "ELN",
+    "LIMS",
+    "SMILES",
+    "Molfile",
+    "CDXML",
+    "cheminformatics"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/ruzx/ChemEdit-Universal",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

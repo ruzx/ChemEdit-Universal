@@ -4,6 +4,7 @@ import { ChemEditor } from "../editor/editor";
 import type { ChemDoc } from "../chem/model";
 import { isEmpty } from "../chem/model";
 import { errMsg } from "../chem/util";
+import { readClip } from "./clipboard";
 
 export interface EditorResult {
   doc: ChemDoc;
@@ -59,7 +60,7 @@ export class ChemEditorModal extends Modal {
       initial: this.initial ?? undefined,
       colorAtoms: this.o.colorAtoms,
       pngScale: this.o.pngScale,
-      injectCss: false,
+      readClipboard: async (e) => (await readClip(e)).doc ?? null,
       resolveName: this.o.resolveName,
       saveFile: this.o.saveFile,
       onSubmit: () => { void this.doSave(); },

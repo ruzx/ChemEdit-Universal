@@ -22,6 +22,7 @@ const poly = (n: number, r = 7, cx = 10, cy = 10.5, inner = false) => {
 };
 
 export const ICONS: Record<string, string> = {
+  lassoFree: wrap(`<path d="M10 3.5c4 0 7 2 7 4.6s-3 4.6-7 4.6c-1.4 0-2.7-.2-3.8-.7" fill="none" stroke-dasharray="2.2 1.6"/><path d="M6.2 12c-2-1-3.2-2.3-3.2-3.9C3 5.5 6 3.5 10 3.5" fill="none" stroke-dasharray="2.2 1.6"/><path d="M6.2 12c-1 .9-.8 2.4.4 3 1 .5 1 1.5.2 2.3" fill="none"/>`),
   select: wrap(`<path d="M5 3l10 6.5-4.6 1 2.8 5-1.9 1-2.8-5L5 14.5z" fill="currentColor" stroke-width="1"/>`),
   lasso: wrap(`<rect x="3" y="4" width="14" height="11" rx="1" stroke-dasharray="2.5 2"/>`),
   erase: wrap(`<path d="M8.5 16.5h8M3.6 12.4l7.8-7.8a1.4 1.4 0 0 1 2 0l2.9 2.9a1.4 1.4 0 0 1 0 2L10 16.5H6.4l-2.8-2.8a.9.9 0 0 1 0-1.3z"/><path d="M7.2 8.8l4.9 4.9"/>`),

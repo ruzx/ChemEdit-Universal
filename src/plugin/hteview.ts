@@ -524,7 +524,7 @@ export class HteView {
         const y = runYield(d, r, tp);
         const yt = tr.createEl("td");
         if (a.method === "yield") this.inp(yt, ro, "yield", "%"); else yt.setText(y !== null ? y.toFixed(1) : "—");
-        if (y !== null) yt.setCssStyles({ background: heat(y), color: "#fff", fontWeight: "700" });
+        if (y !== null) { yt.setCssStyles({ background: heat(y) }); yt.addClass("is-heat"); }
       }
     }
     // main effects

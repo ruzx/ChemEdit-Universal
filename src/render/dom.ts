@@ -43,8 +43,8 @@ export function setSvgChildren(el: Element, markup: string) {
   const x = new DOMParser().parseFromString(`<svg xmlns="${SVGNS}">${markup}</svg>`, "image/svg+xml");
   if (x.getElementsByTagName("parsererror").length) return;
   stripScripts(x.documentElement);
-  const doc = el.ownerDocument;
-  for (const c of Array.from(x.documentElement.childNodes)) el.appendChild(doc.importNode(c, true));
+  // moving the parsed nodes (adopting them) is cheaper than deep-copying them
+  el.append(...Array.from(x.documentElement.childNodes));
 }
 
 /** Serialise an element (instead of reading outerHTML). */

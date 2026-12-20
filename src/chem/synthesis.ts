@@ -275,3 +275,29 @@ function placeLayers<T extends { layer: number; y: number }>(items: T[], parents
   const min = Math.min(...items.map((t) => t.y));
   for (const t of items) t.y = Math.round((t.y - min) * 100) / 100;
 }
+
+/** Where one experiment sits in the route: what made its starting material, what its product goes on to make,
+ *  and the other attempts at the same step (same starting material, same product), best yield first. */
+export interface RunContext {
+  run: Run;
+  step: SStep;
+  from: SNode | undefined;
+  to: SNode | undefined;
+  madeFrom: SStep[];
+  makes: SStep[];
+  variants: Run[];
+}
+
+export function contextFor(g: SynthGraph, path: string): RunContext | null {
+  const step = g.steps.find((s) => s.runs.some((r) => r.path === path));
+  if (!step) return null;
+  const run = step.runs.find((r) => r.path === path)!;
+  const y = (r: Run) => (r.yieldPct !== null && isFinite(r.yieldPct) ? r.yieldPct : -1);
+  return {
+    run, step,
+    from: g.nodes.get(step.from), to: g.nodes.get(step.to),
+    madeFrom: g.steps.filter((s) => s.to === step.from && s.id !== step.id),
+    makes: g.steps.filter((s) => s.from === step.to && s.id !== step.id),
+    variants: step.runs.filter((r) => r.path !== path).sort((a, b) => y(b) - y(a) || b.date.localeCompare(a.date)),
+  };
+}

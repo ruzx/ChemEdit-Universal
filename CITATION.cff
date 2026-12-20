@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use ChemEdit Universal, please cite it as below."
+title: "ChemEdit Universal: chemical structure editor and lab workspace for Obsidian"
+type: software
+authors:
+  - family-names: Sitdikov
+    given-names: Ruzal
+    orcid: "https://orcid.org/0000-0002-1362-3819"
+version: 1.11.0
+date-released: "2026-12-20"
+license: MIT
+repository-code: "https://github.com/ruzx/ChemEdit-Universal"
+keywords:
+  - chemistry
+  - chemical structure editor
+  - Obsidian
+  - electronic lab notebook
+  - LIMS
