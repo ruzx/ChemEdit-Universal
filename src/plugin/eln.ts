@@ -310,7 +310,7 @@ export class ElnRenderer {
     b("wrench", "Equipment", () => new EquipmentModal(lc).open());
     if (d.type === "electrochemistry" || d.charge_F !== undefined) b("zap", "Electrolysis", () => new ElectroModal(lc).open());
     b("flag", "Conclusion", () => new ConclusionModal(lc).open());
-    b("calculator", "Calculator", () => new CalcPicker(this.plugin.app, async (block) => { await this.plugin.app.vault.process(file, insertInSection(block.trimEnd(), "experimental")); }).open(), "Insert a lab calculator into this note");
+    b("calculator", "Calculator", () => new CalcPicker(this.plugin.app, (block) => { void this.plugin.app.vault.process(file, insertInSection(block.trimEnd(), "experimental")); }).open(), "Insert a lab calculator into this note");
     b("git-fork", "Map", () => this.plugin.openLab("synthesis", file.path), "Show this experiment in the synthesis map");
     b("arrow-right-circle", "Next step", () => this.nextStep(file, d, calc), "New experiment using this product as starting material");
     const st = bar.createEl("select", { cls: "dropdown ce-eln-stsel" });

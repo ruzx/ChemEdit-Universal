@@ -81,40 +81,80 @@ export function attachToExperiment(lc: ElnCtx, section: SectionKey = "analytical
 export class AnnotateModal extends Modal {
   private ann: Annotator | null = null;
   constructor(app: App, private file: TFile, private sourcePath?: string, private onSaved?: (f: TFile) => void) { super(app); }
-  async onOpen() {
+  onOpen() { void this.build(); }
+  private async build() {
     this.modalEl.addClass("ce-annotate-modal");
     this.titleEl.setText(`Annotate ${this.file.name} (the original is kept)`);
     const host = this.contentEl.createDiv();
     const blob = new Blob([await this.app.vault.readBinary(this.file)]);
-    this.ann = await mountAnnotator(host, blob, (label) => Promise.resolve(window.prompt(label) ?? null));
+    this.ann = await mountAnnotator(host, blob, (label) => askText(this.app, label));
     const row = this.contentEl.createDiv({ cls: "modal-button-container" });
     row.createEl("button", { text: "Cancel" }).onclick = () => this.close();
     const ok = row.createEl("button", { text: "Save annotated copy", cls: "mod-cta" });
-    ok.onclick = async () => {
-      if (!this.ann?.changed()) { this.close(); return; }
-      const data = await (await this.ann.toBlob()).arrayBuffer();
-      const dir = this.file.parent && this.file.parent.path !== "/" ? this.file.parent.path + "/" : "";
-      let path = normalizePath(`${dir}${this.file.basename}-annotated.png`), n = 1;
-      while (this.app.vault.getAbstractFileByPath(path)) path = normalizePath(`${dir}${this.file.basename}-annotated-${n++}.png`);
-      const f = await this.app.vault.createBinary(path, data);
-      // put the new image right after the original in the note it was opened from
-      const note = this.sourcePath ? this.app.vault.getAbstractFileByPath(this.sourcePath) : null;
-      if (note instanceof TFile && note.extension === "md") {
-        await this.app.vault.process(note, (t) => {
-          const re = new RegExp(`!\\[\\[${this.file.name.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}(\\|[^\\]]*)?\\]\\]`);
-          const m = re.exec(t);
-          return m ? t.slice(0, m.index + m[0].length) + `\n![[${f.name}]]` + t.slice(m.index + m[0].length) : t + `\n![[${f.name}]]\n`;
-        });
-        new Notice(`Saved ${f.name} and added it to the note`);
-      } else {
-        await navigator.clipboard.writeText(`![[${f.name}]]`).catch(() => {});
-        new Notice(`Saved ${f.name}; its link is on the clipboard`);
-      }
-      this.onSaved?.(f);
-      this.close();
-    };
+    ok.onclick = () => { void this.save(); };
+  }
+  private async save() {
+    if (!this.ann?.changed()) { this.close(); return; }
+    const data = await (await this.ann.toBlob()).arrayBuffer();
+    const dir = this.file.parent && this.file.parent.path !== "/" ? this.file.parent.path + "/" : "";
+    let path = normalizePath(`${dir}${this.file.basename}-annotated.png`), n = 1;
+    while (this.app.vault.getAbstractFileByPath(path)) path = normalizePath(`${dir}${this.file.basename}-annotated-${n++}.png`);
+    const f = await this.app.vault.createBinary(path, data);
+    // put the new image right after the original in the note it was opened from
+    const note = this.sourcePath ? this.app.vault.getAbstractFileByPath(this.sourcePath) : null;
+    if (note instanceof TFile && note.extension === "md") {
+      await this.app.vault.process(note, (t) => {
+        const re = new RegExp(`!\\[\\[${this.file.name.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}(\\|[^\\]]*)?\\]\\]`);
+        const m = re.exec(t);
+        return m ? t.slice(0, m.index + m[0].length) + `\n![[${f.name}]]` + t.slice(m.index + m[0].length) : t + `\n![[${f.name}]]\n`;
+      });
+      new Notice(`Saved ${f.name} and added it to the note`);
+    } else {
+      await navigator.clipboard.writeText(`![[${f.name}]]`).catch(() => {});
+      new Notice(`Saved ${f.name}; its link is on the clipboard`);
+    }
+    this.onSaved?.(f);
+    this.close();
   }
   onClose() { this.ann?.destroy(); this.contentEl.empty(); }
+}
+
+/** A one-line text prompt as an Obsidian modal; resolves null when closed without OK. */
+export function askText(app: App, label: string, initial = ""): Promise<string | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const m = new (class extends Modal {
+      onOpen() {
+        this.titleEl.setText(label);
+        const inp = this.contentEl.createEl("input", { type: "text", value: initial, cls: "ce-full-width" });
+        const row = this.contentEl.createDiv({ cls: "modal-button-container" });
+        row.createEl("button", { text: "Cancel" }).onclick = () => this.close();
+        const go = () => { done = true; resolve(inp.value); this.close(); };
+        row.createEl("button", { text: "OK", cls: "mod-cta" }).onclick = go;
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+        window.setTimeout(() => inp.focus(), 20);
+      }
+      onClose() { this.contentEl.empty(); if (!done) resolve(null); }
+    })(app);
+    m.open();
+  });
+}
+
+/** Yes/no question as an Obsidian modal. */
+export function askConfirm(app: App, message: string, yes = "OK"): Promise<boolean> {
+  return new Promise((resolve) => {
+    let done = false;
+    const m = new (class extends Modal {
+      onOpen() {
+        this.contentEl.createEl("p", { text: message });
+        const row = this.contentEl.createDiv({ cls: "modal-button-container" });
+        row.createEl("button", { text: "Cancel" }).onclick = () => this.close();
+        row.createEl("button", { text: yes, cls: "mod-cta" }).onclick = () => { done = true; resolve(true); this.close(); };
+      }
+      onClose() { this.contentEl.empty(); if (!done) resolve(false); }
+    })(app);
+    m.open();
+  });
 }
 
 // ---------------------------------------------------------------- inbox and quick photo
@@ -123,7 +163,7 @@ function experimentNotes(plugin: ChemEditPlugin): Array<{ code: string; file: TF
   const folder = plugin.settings.elnFolder;
   const out: Array<{ code: string; file: TFile; status: string }> = [];
   for (const f of plugin.app.vault.getMarkdownFiles()) {
-    const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+    const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter;
     const tags = fm?.tags;
     const tagged = (Array.isArray(tags) ? tags : typeof tags === "string" ? tags.split(/[\s,]+/) : []).some((t) => String(t).replace(/^#/, "") === "experiment");
     if (!(folder && f.path.startsWith(folder + "/")) && !tagged) continue;

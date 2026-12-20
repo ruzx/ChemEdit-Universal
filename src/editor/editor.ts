@@ -492,7 +492,7 @@ export class ChemEditor {
     const box = htmlEl(doc, "div", "ce-qp");
     const row = (cls = "") => htmlEl(doc, "div", "ce-qp-row" + (cls ? " " + cls : ""), box);
     const chip = (parent: HTMLElement, label: string, title: string, run: () => void, opt: { icon?: string; on?: boolean; disabled?: boolean; cls?: string } = {}) => {
-      const b = htmlEl(doc, "button", "ce-qp-chip" + (opt.cls ? " " + opt.cls : "") + (opt.on ? " ce-on" : "")) as HTMLButtonElement;
+      const b = htmlEl(doc, "button", "ce-qp-chip" + (opt.cls ? " " + opt.cls : "") + (opt.on ? " ce-on" : ""));
       b.type = "button";
       b.title = title;
       if (opt.icon) appendSvg(b, ICONS[opt.icon] ?? "");

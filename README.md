@@ -1,4 +1,4 @@
-# ChemEdit Universal — v1.1.4
+# ChemEdit Universal — v1.1.5
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.PENDING.svg)](https://doi.org/10.5281/zenodo.PENDING)
 [![Release](https://img.shields.io/github/v/release/ruzx/ChemEdit-Universal)](https://github.com/ruzx/ChemEdit-Universal/releases)
@@ -45,6 +45,10 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`). Set the 
 If you use ChemEdit Universal in your work, please cite it (see [CITATION.cff](CITATION.cff), or "Cite this repository" on GitHub). Each release is archived on Zenodo with its own DOI.
 
 ---
+
+## What's new in 1.1.5
+
+Fixes from the Obsidian plugin review: shorter manifest description, no regex lookbehind (works on iOS before 16.4), Obsidian modals instead of browser `prompt`/`confirm`, and code-quality cleanups. No change in features.
 
 ## What's new in 1.1.4 — search the whole lab, optimisation history
 

@@ -1,6 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import { moveExperimentsToFolders } from "./eln";
-import { fileInbox } from "./attachments";
+import { fileInbox, askConfirm } from "./attachments";
 import type ChemEditPlugin from "./main";
 
 export type BlockFormat = "smiles" | "mol" | "chemedit" | "svg";
@@ -129,7 +129,7 @@ export class ChemEditSettingTab extends PluginSettingTab {
     new Setting(el).setName("One folder per experiment").setDesc("New experiments become EXP-001/EXP-001.md, a folder note as in the Folder Notes plugin. Their photos, TLC images, spectra and attachments are kept in that folder.")
       .addToggle((t) => t.setValue(!!s.elnFolderNotes).onChange(async (v) => { s.elnFolderNotes = v; await save(); }))
       .addButton((b) => b.setButtonText("Move existing…").setTooltip("Move every single-note experiment into its own folder, with the files only it uses").onClick(async () => {
-        if (!window.confirm("Move every experiment note into its own folder (EXP-001.md → EXP-001/EXP-001.md)? Photos and files used only by that note move with it. Obsidian updates all links.")) return;
+        if (!(await askConfirm(this.app, "Move every experiment note into its own folder (EXP-001.md → EXP-001/EXP-001.md)? Photos and files used only by that note move with it. Obsidian updates all links.", "Move"))) return;
         b.setDisabled(true);
         try { const r = await moveExperimentsToFolders(this.app, s.elnFolder); new Notice(`Moved ${r.moved} experiments and ${r.files} files` + (r.skipped ? `; ${r.skipped} skipped (folder already there)` : "")); }
         catch (e) { new Notice("Could not move: " + (e instanceof Error ? e.message : String(e))); }

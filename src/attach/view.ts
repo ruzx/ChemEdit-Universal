@@ -2,7 +2,7 @@
 // Plain DOM so the desktop/web app and the Obsidian plugin use the same code.
 import { parseJcamp, type MiniSpectrum } from "./jcamp";
 import { readXlsx, readDelimited, toTsv, type Sheet } from "./xlsx";
-import { setStyles } from "../render/dom";
+import { setStyles, htmlEl } from "../render/dom";
 
 export type AttachKind = "spectrum" | "table" | "image" | "pdf" | "file";
 export function attachKind(name: string): AttachKind {
@@ -27,12 +27,11 @@ export interface AttachActions {
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
+  const e = htmlEl(document, tag, cls);
   if (text !== undefined) e.textContent = text;
   return e;
 };
-const btn = (label: string, title: string, fn: () => void) => { const b = el("button", "ce-att-btn", label); b.title = title; b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); fn(); }; return b; };
+const btn = (label: string, title: string, fn: () => void | Promise<void>) => { const b = el("button", "ce-att-btn", label); b.title = title; b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); void fn(); }; return b; };
 const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 /** Render one attachment into `host`. `data` is the file's bytes. */

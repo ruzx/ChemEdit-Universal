@@ -1,7 +1,7 @@
 // Image annotator for lab photos and TLC plates: arrows, circles, boxes, free pen, text and numbered spots.
 // The original stays untouched; the result is saved as a new PNG. Plain DOM + canvas (no libraries).
 
-import { setStyles } from "../render/dom";
+import { setStyles, htmlEl } from "../render/dom";
 
 type Tool = "arrow" | "circle" | "box" | "pen" | "text" | "number";
 interface Shape { tool: Tool; color: string; width: number; pts: { x: number; y: number }[]; text?: string }
@@ -31,15 +31,15 @@ export async function mountAnnotator(host: HTMLElement, image: Blob, ask: (label
 
   host.replaceChildren();
   host.classList.add("ce-ann");
-  const bar = document.createElement("div"); bar.className = "ce-ann-bar";
-  const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; canvas.className = "ce-ann-canvas";
-  const holder = document.createElement("div"); holder.className = "ce-ann-holder"; holder.append(canvas);
+  const bar = htmlEl(document, "div", "ce-ann-bar");
+  const canvas = htmlEl(document, "canvas", "ce-ann-canvas"); canvas.width = W; canvas.height = H;
+  const holder = htmlEl(document, "div", "ce-ann-holder"); holder.append(canvas);
   host.append(bar, holder);
   const ctx = canvas.getContext("2d")!;
 
   const toolBtns = new Map<Tool, HTMLButtonElement>();
   for (const t of TOOLS) {
-    const b = document.createElement("button"); b.textContent = t.label; b.title = t.title; b.className = "ce-ann-b";
+    const b = htmlEl(document, "button", "ce-ann-b"); b.textContent = t.label; b.title = t.title;
     b.onclick = () => { tool = t.id; toolBtns.forEach((x, k) => x.classList.toggle("on", k === tool)); };
     toolBtns.set(t.id, b); bar.append(b);
   }
@@ -47,20 +47,20 @@ export async function mountAnnotator(host: HTMLElement, image: Blob, ask: (label
   bar.append(sep());
   const colBtns: HTMLButtonElement[] = [];
   for (const c of COLORS) {
-    const b = document.createElement("button"); b.className = "ce-ann-c"; setStyles(b, { background: c }); b.title = c;
+    const b = htmlEl(document, "button", "ce-ann-c"); setStyles(b, { background: c }); b.title = c;
     b.onclick = () => { color = c; colBtns.forEach((x) => x.classList.toggle("on", x === b)); };
     colBtns.push(b); bar.append(b);
   }
   colBtns[0].classList.add("on");
   bar.append(sep());
-  const wsel = document.createElement("select"); wsel.className = "ce-ann-w"; wsel.title = "Line width";
+  const wsel = htmlEl(document, "select", "ce-ann-w"); wsel.title = "Line width";
   for (const [l, v] of [["thin", width * 0.6], ["medium", width], ["thick", width * 1.8]] as const) wsel.add(new Option(l, String(Math.round(v))));
   wsel.value = String(width); wsel.onchange = () => { width = +wsel.value; };
   bar.append(wsel, sep());
-  const undo = document.createElement("button"); undo.className = "ce-ann-b"; undo.textContent = "↶ Undo"; undo.onclick = () => { shapes.pop(); paint(); };
+  const undo = htmlEl(document, "button", "ce-ann-b"); undo.textContent = "↶ Undo"; undo.onclick = () => { shapes.pop(); paint(); };
   bar.append(undo);
 
-  function sep() { const s = document.createElement("span"); s.className = "ce-ann-sep"; return s; }
+  function sep() { return htmlEl(document, "span", "ce-ann-sep"); }
   const pos = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }; };
   const nextNumber = () => shapes.filter((s) => s.tool === "number").length + 1;
 
@@ -104,7 +104,8 @@ export async function mountAnnotator(host: HTMLElement, image: Blob, ask: (label
   }
   paint();
 
-  canvas.addEventListener("pointerdown", async (e) => {
+  canvas.addEventListener("pointerdown", (e) => { void onDown(e); });
+  async function onDown(e: PointerEvent) {
     const p = pos(e);
     if (tool === "number") { shapes.push({ tool, color, width, pts: [p], text: String(nextNumber()) }); paint(); return; }
     if (tool === "text") {
@@ -114,7 +115,7 @@ export async function mountAnnotator(host: HTMLElement, image: Blob, ask: (label
     }
     cur = { tool, color, width, pts: [p, p] };
     canvas.setPointerCapture(e.pointerId);
-  });
+  }
   canvas.addEventListener("pointermove", (e) => {
     if (!cur) return;
     const p = pos(e);

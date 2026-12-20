@@ -442,7 +442,7 @@ export default class ChemEditPlugin extends Plugin {
       else if (f === "mol" || f === "molfile" || f === "rxn" || f === "cdxml") data = r.molfile;
       else if (f === "ket" || f === "chemedit") data = r.native;
       else data = r.smiles;
-      onSave(data, false, f);
+      void onSave(data, false, f);
     });
   }
 

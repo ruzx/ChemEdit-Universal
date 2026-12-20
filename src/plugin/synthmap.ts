@@ -24,7 +24,7 @@ export async function loadExperiments(plugin: ChemEditPlugin): Promise<ExpInput[
   const folder = plugin.settings.elnFolder;
   const out: ExpInput[] = [];
   for (const f of plugin.app.vault.getMarkdownFiles()) {
-    const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+    const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter;
     const tags = fm?.tags; const tagged = (Array.isArray(tags) ? (tags as unknown[]) : typeof tags === "string" ? tags.split(/[\s,]+/) : []).some((t) => str(t).replace(/^#/, "") === "experiment");
     if (!(folder && f.path.startsWith(folder + "/")) && !tagged) continue;
     const txt = await plugin.app.vault.cachedRead(f);
@@ -150,7 +150,7 @@ export class SynthesisMap {
     const set = new Set<string>();
     const folder = (this.plugin.settings.labFolders?.inventory ?? "Inventory").replace(/\/$/, "");
     for (const f of this.plugin.app.vault.getMarkdownFiles()) {
-      const fm = this.plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+      const fm = this.plugin.app.metadataCache.getFileCache(f)?.frontmatter;
       if (!fm?.smiles) continue;
       const tags = Array.isArray(fm.tags) ? (fm.tags as unknown[]).map(str) : str(fm.tags).split(/[\s,]+/);
       if (!f.path.startsWith(folder + "/") && !tags.includes("inventory")) continue;

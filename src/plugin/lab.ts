@@ -229,7 +229,7 @@ export class LabCore extends Component {
     const tagsToo = !(this.fixedFolder && this.embed!.page === id);
     const out: Rec[] = [];
     for (const f of this.app.vault.getMarkdownFiles()) {
-      const fm = (this.app.metadataCache.getFileCache(f)?.frontmatter ?? null) as Fm | null;
+      const fm: Fm | null = this.app.metadataCache.getFileCache(f)?.frontmatter ?? null;
       const inFolder = folder && f.path.startsWith(folder + "/");
       if (!inFolder && !(tagsToo && fm && hasTag(fm, m.tags))) continue;
       const d: Fm = fm ?? {};
@@ -245,7 +245,7 @@ export class LabCore extends Component {
     const tagsToo = !(this.fixedFolder && this.embed!.page === "experiments");
     const out: ExpRow[] = [];
     for (const f of this.app.vault.getMarkdownFiles()) {
-      const fm = this.app.metadataCache.getFileCache(f)?.frontmatter as Fm | undefined;
+      const fm: Fm | undefined = this.app.metadataCache.getFileCache(f)?.frontmatter;
       if (!(folder && f.path.startsWith(folder + "/")) && !(tagsToo && fm && hasTag(fm, ["experiment"]))) continue;
       const txt = await this.app.vault.cachedRead(f);
       const m = /```eln\s*\n([\s\S]*?)\n```/.exec(txt);
@@ -614,7 +614,7 @@ export class LabCore extends Component {
     };
     const draw = () => {
       for (const p of ["", ...projects]) {
-        const c = chips.querySelector(`[data-p="${CSS.escape(p)}"]`) as HTMLElement | null;
+        const c = chips.querySelector<HTMLElement>(`[data-p="${CSS.escape(p)}"]`);
         c?.toggleClass("is-on", this.boardProject === p);
       }
       const list = all.filter((e) => (!this.boardProject || proj(e) === this.boardProject) && (!this.q || e.text.includes(this.q)));
@@ -1216,7 +1216,7 @@ export class CompoundPicker extends FuzzySuggestModal<PickedCompound> {
       const m = MOD.get(id)!;
       const folder = (this.plugin.settings.labFolders?.[id] ?? m.folder).replace(/\/$/, "");
       for (const f of this.app.vault.getMarkdownFiles()) {
-        const fm = this.app.metadataCache.getFileCache(f)?.frontmatter as Fm | undefined;
+        const fm: Fm | undefined = this.app.metadataCache.getFileCache(f)?.frontmatter;
         if (!fm || !(f.path.startsWith(folder + "/") || hasTag(fm, m.tags))) continue;
         const mw = Number(fm.mw);
         out.push({ name: str(fm.name) || f.basename, smiles: str(fm.smiles), src: id === "compounds" ? "Library" : "Inventory", extra: [fm.cas ? "CAS " + str(fm.cas) : "", str(fm.location), str(fm.amount)].filter(Boolean).join(" · "), cas: str(fm.cas) || undefined, lot: str(fm.lot) || undefined, mw: isFinite(mw) && mw > 0 ? mw : undefined });
@@ -1259,7 +1259,7 @@ async function importCsv(plugin: ChemEditPlugin, m: ModuleDef, folder: string, t
   const dir = normalizePath(folder);
   if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir).catch(() => {});
   const existing = new Set<string>();
-  for (const f of app.vault.getMarkdownFiles()) { const fm = app.metadataCache.getFileCache(f)?.frontmatter as Fm | undefined; if (fm?.barcode) existing.add(str(fm.barcode)); }
+  for (const f of app.vault.getMarkdownFiles()) { const fm: Fm | undefined = app.metadataCache.getFileCache(f)?.frontmatter; if (fm?.barcode) existing.add(str(fm.barcode)); }
   const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
   let created = 0, skipped = 0;
   for (const r of rows.slice(1)) {

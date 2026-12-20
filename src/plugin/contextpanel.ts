@@ -134,7 +134,7 @@ export class ContextPanel {
     const folderFor = (id: string) => (this.plugin.settings.labFolders?.[id] ?? MODULES.find((m) => m.id === id)?.folder ?? "").replace(/\/$/, "");
     const dirs: Array<[string, Shelf["kind"], string]> = [[folderFor("inventory"), "Inventory", "inventory"], [folderFor("compounds"), "Library", "compound"]];
     for (const f of this.plugin.app.vault.getMarkdownFiles()) {
-      const fm = this.plugin.app.metadataCache.getFileCache(f)?.frontmatter as Record<string, unknown> | undefined;
+      const fm = this.plugin.app.metadataCache.getFileCache(f)?.frontmatter;
       if (!fm?.smiles) continue;
       const tags = (Array.isArray(fm.tags) ? (fm.tags as unknown[]).map(str) : str(fm.tags).split(/[\s,]+/)).map((t) => t.replace(/^#/, ""));
       for (const [dir, kind, tag] of dirs) {

@@ -168,7 +168,7 @@ export class StructureView {
     while (walker.nextNode()) nodes.push(walker.currentNode as Text);
     for (const node of nodes) {
       const text = node.textContent ?? "";
-      const frag = el.ownerDocument.createDocumentFragment();
+      const frag = createFragment();
       let last = 0;
       re.lastIndex = 0;
       let m: RegExpExecArray | null;

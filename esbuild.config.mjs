@@ -10,7 +10,7 @@ const banner = "/* ChemEdit — lightweight chemical structure editor for Obsidi
 // when styles.css comes from another build (independent of the version number in manifest.json)
 const css = ["src/editor/editor.css", "src/plugin/plugin.css", "src/attach/attach.css"].map((f) => readFileSync(f, "utf8")).join("\n");
 const cssId = createHash("sha1").update(css).digest("hex").slice(0, 10);
-writeFileSync("styles.css", css + `\n.ce-css-probe{--ce-css-id:${cssId}}\n`);
+writeFileSync("styles.css", css + `\n.ce-css-probe{--ce-css-id:"${cssId}"}\n`);
 
 const ctx = await esbuild.context({
   banner: { js: banner },

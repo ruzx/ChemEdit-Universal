@@ -51,12 +51,13 @@ function autoFormula(text: string, style: Omit<Run, "t">, out: Run[], mode: Form
     const isChg = !!chg && core !== part.slice(lead.length, part.length - trail.length);
     if (mode === "on" && core && /[A-Za-z)]\d/.test(core) && !/^\d/.test(core)) {
       push(out, { ...style, t: lead });
-      for (const m of core.matchAll(/(·\d+)|(?<=[A-Za-z)\]])(\d+)|([^\d·]+|·|\d+)/g)) {
+      // digits right after a letter, ')' or ']' are subscripts (checked by hand: no regex lookbehind, which iOS < 16.4 lacks)
+      for (const m of core.matchAll(/(·\d+)|(\d+)|([^\d·]+|·)/g)) {
         if (m[1]) push(out, { ...style, t: m[1] });
-        else if (m[2]) push(out, { ...style, t: m[2], sub: true });
+        else if (m[2]) push(out, { ...style, t: m[2], sub: /[A-Za-z)\]]/.test(core.charAt((m.index ?? 0) - 1)) });
         else push(out, { ...style, t: m[3] });
       }
-      if (isChg) push(out, { ...style, t: chg!.replace("-", "−"), sup: true });
+      if (isChg) push(out, { ...style, t: chg.replace("-", "−"), sup: true });
       push(out, { ...style, t: trail });
     } else if (core && (isFormula(core) || (isChg && /^[A-Z]/.test(core) && isFormula(core + "1")))) {
       push(out, { ...style, t: lead });
@@ -66,7 +67,7 @@ function autoFormula(text: string, style: Omit<Run, "t">, out: Run[], mode: Form
         else if (m[2]) push(out, { ...style, t: m[2], sub: true });
         else push(out, { ...style, t: m[3] });
       }
-      if (isChg) push(out, { ...style, t: chg!.replace("-", "−"), sup: true });
+      if (isChg) push(out, { ...style, t: chg.replace("-", "−"), sup: true });
       push(out, { ...style, t: trail });
     } else push(out, { ...style, t: part });
   }
@@ -133,7 +134,7 @@ export function appendRuns(el: HTMLElement, runs: Run[]) {
       const e = doc.createElementNS("http://www.w3.org/1999/xhtml", tag);
       e.appendChild(node); node = e;
     }
-    if (r.c) { const e = doc.createElementNS("http://www.w3.org/1999/xhtml", "span") as HTMLElement; e.style.setProperty("color", r.c); e.appendChild(node); node = e; }
+    if (r.c) { const e = doc.createElementNS("http://www.w3.org/1999/xhtml", "span"); e.style.setProperty("color", r.c); e.appendChild(node); node = e; }
     el.appendChild(node);
   }
 }
