@@ -19,7 +19,7 @@ export interface PredSignal {
 }
 
 type Sub = "alkyl" | "CH3" | "CH2O" | "CH2X" | "Ph" | "vinyl" | "alkynyl" | "CHO" | "COR" | "COAr" | "COOH" | "COOR" | "CONR2" | "COCl" | "CN" | "CF3"
-  | "OH" | "OR" | "OAr" | "OCOR" | "NH2" | "NHR" | "NR2" | "NHCOR" | "NO2" | "F" | "Cl" | "Br" | "I" | "SR" | "SO2R" | "fused" | "other";
+  | "OH" | "OR" | "OAr" | "OCOR" | "NH2" | "NHR" | "NR2" | "NHCOR" | "NO2" | "F" | "Cl" | "Br" | "I" | "SR" | "SO2R" | "fused" | "fusedN5" | "fusedN6" | "fusedO" | "fusedS" | "other";
 
 const isCarbonyl = (m: Mol, c: number) => m.atoms[c].el === "C" && m.adj[c].some((e) => m.atoms[e.n].el === "O" && m.bonds[e.b].order === 2);
 const dblTo = (m: Mol, a: number, el: string) => m.adj[a].find((e) => m.atoms[e.n].el === el && m.bonds[e.b].order === 2 && !m.bonds[e.b].arom);
@@ -73,14 +73,16 @@ const H_SP3: Partial<Record<Sub, number>> = { alkyl: 0, CH3: 0, CH2O: 0.1, CH2X:
 const H_AR: Partial<Record<Sub, number[]>> = { alkyl: [-0.14, -0.06, -0.17], CH3: [-0.18, -0.11, -0.21], CH2O: [-0.07, -0.07, -0.07], CH2X: [0.0, 0.0, 0.0], Ph: [0.37, 0.20, 0.10], vinyl: [0.06, -0.03, -0.10], alkynyl: [0.15, -0.02, -0.01],
   CHO: [0.56, 0.22, 0.29], COR: [0.62, 0.14, 0.21], COAr: [0.47, 0.13, 0.22], COOH: [0.85, 0.18, 0.27], COOR: [0.71, 0.11, 0.21], CONR2: [0.61, 0.10, 0.17], COCl: [0.84, 0.22, 0.36], CN: [0.36, 0.18, 0.28], CF3: [0.32, 0.14, 0.20],
   OH: [-0.56, -0.12, -0.45], OR: [-0.48, -0.09, -0.44], OAr: [-0.29, -0.05, -0.23], OCOR: [-0.25, 0.03, -0.13], NH2: [-0.75, -0.25, -0.65], NHR: [-0.80, -0.22, -0.68], NR2: [-0.66, -0.18, -0.67], NHCOR: [0.12, -0.07, -0.28],
-  NO2: [0.95, 0.26, 0.38], F: [-0.26, 0.0, -0.20], Cl: [0.03, -0.02, -0.09], Br: [0.18, -0.08, -0.04], I: [0.39, -0.21, 0.0], SR: [-0.08, -0.10, -0.24], SO2R: [0.60, 0.25, 0.33], fused: [0.40, 0.15, 0.10] };
+  NO2: [0.95, 0.26, 0.38], F: [-0.26, 0.0, -0.20], Cl: [0.03, -0.02, -0.09], Br: [0.18, -0.08, -0.04], I: [0.39, -0.21, 0.0], SR: [-0.08, -0.10, -0.24], SO2R: [0.60, 0.25, 0.33], fused: [0.42, 0.15, 0.05],
+  fusedN5: [-0.02, -0.08, -0.30], fusedN6: [0.69, 0.25, 0.10], fusedO: [0.08, -0.08, -0.20], fusedS: [0.46, 0.10, -0.09] };
 const H_ALK: Partial<Record<Sub, number[]>> = { alkyl: [0.45, -0.22, -0.28], CH3: [0.45, -0.22, -0.28], CH2O: [0.64, -0.01, -0.02], CH2X: [0.70, 0.11, -0.04], Ph: [1.38, 0.36, -0.07], vinyl: [1.00, -0.09, -0.23], alkynyl: [0.47, 0.38, 0.12],
   COOR: [0.80, 1.18, 0.55], COOH: [0.97, 1.41, 0.71], CHO: [1.02, 0.95, 1.17], COR: [1.10, 1.12, 0.87], COAr: [1.10, 1.12, 0.87], CONR2: [1.37, 0.98, 0.46], CN: [0.27, 0.75, 0.55], OR: [1.22, -1.07, -1.21], OAr: [1.22, -1.07, -1.21],
   OCOR: [2.11, -0.35, -0.64], NR2: [0.80, -1.26, -1.21], NHR: [0.80, -1.26, -1.21], NHCOR: [2.08, -0.57, -0.72], Cl: [1.08, 0.18, 0.13], Br: [1.07, 0.45, 0.55], F: [1.54, -0.40, -1.02], SR: [1.11, -0.29, -0.13], CF3: [0.66, 0.61, 0.32] };
 const C_AR: Partial<Record<Sub, number[]>> = { alkyl: [15.6, -0.5, 0.0, -2.6], CH3: [9.3, 0.7, -0.1, -2.9], CH2O: [12.4, -1.2, 0.2, -1.1], CH2X: [9.1, 0.0, 0.2, -0.2], Ph: [13.0, -1.1, 0.5, -1.0], vinyl: [9.5, -2.0, 0.2, -0.5], alkynyl: [-6.1, 3.8, 0.4, -0.2],
   CHO: [8.2, 1.2, 0.5, 5.8], COR: [8.9, 0.0, -0.1, 4.4], COAr: [9.1, 1.5, -0.2, 3.8], COOH: [2.1, 1.6, -0.1, 5.2], COOR: [2.0, 1.2, -0.1, 4.3], CONR2: [5.0, -1.2, 0.1, 3.4], COCl: [4.6, 2.9, 0.6, 7.0], CN: [-15.7, 3.6, 0.7, 4.3], CF3: [2.6, -3.1, 0.4, 3.4],
   OH: [26.9, -12.7, 1.4, -7.3], OR: [31.4, -14.4, 1.0, -7.7], OAr: [27.6, -11.2, -0.3, -6.9], OCOR: [22.4, -7.1, -0.4, -3.2], NH2: [18.2, -13.4, 0.8, -10.0], NHR: [20.0, -14.0, 0.8, -11.0], NR2: [22.4, -15.7, 0.8, -11.8], NHCOR: [9.7, -8.1, 0.2, -4.4],
-  NO2: [19.6, -5.3, 0.9, 6.0], F: [34.8, -13.0, 1.6, -4.4], Cl: [6.3, 0.4, 1.4, -1.9], Br: [-5.8, 3.2, 1.6, -1.6], I: [-34.1, 8.9, 1.6, -1.1], SR: [10.2, -1.8, 0.4, -3.6], SO2R: [12.3, -1.4, 0.8, 5.1], fused: [5.0, 0.5, -1.3, -1.3] };
+  NO2: [19.6, -5.3, 0.9, 6.0], F: [34.8, -13.0, 1.6, -4.4], Cl: [6.3, 0.4, 1.4, -1.9], Br: [-5.8, 3.2, 1.6, -1.6], I: [-34.1, 8.9, 1.6, -1.1], SR: [10.2, -1.8, 0.4, -3.6], SO2R: [12.3, -1.4, 0.8, 5.1], fused: [5.0, 0.5, -1.3, -1.3],
+  fusedN5: [6.8, -11.0, -6.7, -7.4], fusedN6: [19.3, -1.5, 0.5, -0.7], fusedO: [26.0, -11.0, -5.4, -4.5], fusedS: [10.7, 0.6, -4.2, -3.1] };
 const C_SP3: Partial<Record<Sub, number[]>> = { Ph: [23.7, 9.0, -2.0], vinyl: [21.3, 7.0, -2.0], alkynyl: [4.5, 5.5, -3.5], CHO: [33, 0, -2], COR: [33, 1, -2], COAr: [29, 1, -2], COOH: [23, 2, -2], COOR: [23, 3, -2], CONR2: [24.5, 2.5, -3], COCl: [33, 2, -3.5],
   CN: [4, 3, -3], CF3: [7, 2, -2], OH: [48, 10, -5], OR: [58, 7, -4], OAr: [57, 7, -4], OCOR: [54, 7.5, -6], NH2: [28, 11, -5], NHR: [37, 8, -4], NR2: [42, 6, -3], NHCOR: [28, 7, -4.6], NO2: [63, 4, -5],
   F: [68, 9, -4], Cl: [31, 11, -4], Br: [20, 11, -3], I: [-6, 11, -1], SR: [20, 10, -3], SO2R: [42, 1, -3], other: [10, 5, -2] };
@@ -93,12 +95,22 @@ function ringFor(m: Mol, k: number): number[] | undefined {
 }
 const ringDist = (r: number[], a: number, b: number) => { const i = r.indexOf(a), j = r.indexOf(b), d = Math.abs(i - j); return Math.min(d, r.length - d); };
 
+/** Amide N-H on an aryl carbon whose peri neighbour carries a ring N (8-aminoquinoline motif: C8-N-H ... N1 via C8a). */
+function periChelated(m: Mol, nIdx: number): boolean {
+  if (m.atoms[nIdx].h < 1) return false;
+  return m.adj[nIdx].some((ea) => m.atoms[ea.n].arom && m.adj[ea.n].some((eb) => eb.n !== nIdx && m.atoms[eb.n].arom && m.atoms[eb.n].el === "C" &&
+    m.adj[eb.n].some((ec) => ec.n !== ea.n && m.atoms[ec.n].arom && m.atoms[ec.n].el === "N" && m.atoms[ec.n].h === 0 && !m.adj[ec.n].some((ed) => ed.n === ea.n))));
+}
+
 function ringSubs(m: Mol, r: number[]): [number, Sub][] {
   const out: [number, Sub][] = [];
   for (const x of r) for (const e of m.adj[x]) {
     if (r.includes(e.n)) continue;
-    const fused = m.atoms[e.n].arom && m.rings.some((q) => q !== r && q.includes(x) && q.includes(e.n) && q.every((y) => m.atoms[y].arom));
-    out.push([x, fused ? "fused" : classify(m, e.n, x)]);
+    const q = m.atoms[e.n].arom ? m.rings.find((q) => q !== r && q.includes(x) && q.includes(e.n) && q.every((y) => m.atoms[y].arom)) : undefined;
+    if (!q) { out.push([x, classify(m, e.n, x)]); continue; }
+    // ring fusion: the shared atom x is next to a heteroatom of the other ring (C7a–N1 in indole) or a carbon
+    const el = m.atoms[e.n].el;
+    out.push([x, el === "N" ? (q.length === 5 ? "fusedN5" : "fusedN6") : el === "O" ? "fusedO" : el === "S" ? "fusedS" : "fused"]);
   }
   return out;
 }
@@ -126,7 +138,18 @@ function shift1H(m: Mol, k: number): { s: number; exch: boolean } {
   }
   if (A.el === "N") {
     if (A.arom) return { s: 8.1, exch: true };
-    if (m.adj[k].some((e) => isCarbonyl(m, e.n))) return { s: A.h >= 2 ? 5.8 : 6.3, exch: true };
+    const co = m.adj[k].find((e) => isCarbonyl(m, e.n));
+    if (co) {
+      const carbamate = m.adj[co.n].some((e) => m.atoms[e.n].el === "O" && m.bonds[e.b].order === 1);
+      const anilide = m.adj[k].some((e) => m.atoms[e.n].arom);   // Ar-NH-C(=O): ~7.2-7.5 (carbamate ~6.5)
+      if (anilide && periChelated(m, k)) {
+        // 8-aminoquinoline-type amides: N-H...N(ring) hydrogen bond, ~9.8 (alkyl) to 10.7 (aroyl) ppm
+        const acyl = m.adj[co.n].find((e) => e.n !== k && m.atoms[e.n].el === "C");
+        return { s: carbamate ? 8.95 : acyl && m.atoms[acyl.n].arom ? 10.7 : acyl && dblTo(m, acyl.n, "C") ? 10.2 : 9.8, exch: true };
+      }
+      if (anilide) return { s: carbamate ? 6.55 : 7.35, exch: true };
+      return { s: carbamate ? (A.h >= 2 ? 4.6 : 4.8) : A.h >= 2 ? 5.8 : 6.3, exch: true };
+    }
     if (m.adj[k].some((e) => m.atoms[e.n].arom)) return { s: 3.6, exch: true };
     return { s: 1.4, exch: true };
   }
@@ -137,7 +160,11 @@ function shift1H(m: Mol, k: number): { s: number; exch: boolean } {
     if (!r) return { s: 7.27, exch: false };
     let s = heteroBase(m, r, k, "1H");
     const f = r.length === 5 ? 0.8 : 1;
-    for (const [x, t] of ringSubs(m, r)) { const d = ringDist(r, x, k); const z = H_AR[t]; if (z && d >= 1 && d <= 3) s += f * z[d - 1]; }
+    for (const [x, t] of ringSubs(m, r)) {
+      const d = ringDist(r, x, k); const z = H_AR[t]; if (z && d >= 1 && d <= 3) s += f * z[d - 1];
+      // planar, H-bonded 8-AQ amide: the C=O deshields the ortho H (H-7 ~8.8 ppm)
+      if (t === "NHCOR" && d === 1) { const n = m.adj[x].find((e) => m.atoms[e.n].el === "N" && !m.atoms[e.n].arom); if (n && periChelated(m, n.n)) s += 1.1; }
+    }
     return { s, exch: false };
   }
   if (isCarbonyl(m, k)) {
@@ -155,7 +182,8 @@ function shift1H(m: Mol, k: number): { s: number; exch: boolean } {
   }
   if (dblTo(m, k, "N")) return { s: 8.1, exch: false };
   let s = A.h >= 3 ? 0.9 : A.h === 2 ? 1.3 : 1.55;
-  const sig = m.adj[k].map((e) => { const t = classify(m, e.n, k); return (H_SP3[t] ?? 0.5) + (t === "Ph" && A.h === 3 ? 0.12 : 0); }).sort((a, b) => b - a);
+  const arylEster = (c: number) => m.adj[c].some((e) => m.atoms[e.n].el === "O" && m.bonds[e.b].order === 1 && m.adj[e.n].some((f) => f.n !== c && m.atoms[f.n].arom));
+  const sig = m.adj[k].map((e) => { const t = classify(m, e.n, k); return (H_SP3[t] ?? 0.5) + (t === "Ph" && A.h === 3 ? 0.12 : 0) + (t === "COOR" && arylEster(e.n) ? 0.28 : 0); }).sort((a, b) => b - a);
   const w = [1, 0.75, 0.6];
   sig.forEach((v, i) => { s += v * (w[i] ?? 0.5); });
   for (const e of m.adj[k]) {

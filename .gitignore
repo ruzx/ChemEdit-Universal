@@ -137,3 +137,18 @@ dist
 
 # test bundle
 test/.engine.test.js
+
+# Your own chemistry never belongs in this public repository. To add an example on purpose: git add -f <file>
+private/
+*.cdx
+*.cdxml
+*.mol
+*.sdf
+*.mnova
+*.jdx
+*.dx
+*.spc
+*.docx
+*.pptx
+*.xlsx
+data.json

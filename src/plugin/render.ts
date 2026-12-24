@@ -2,10 +2,11 @@
 import { Component, MarkdownPostProcessorContext, Menu, Notice, TFile, setIcon } from "obsidian";
 import type ChemEditPlugin from "./main";
 import { ChemDoc, isEmpty } from "../chem/model";
-import { parseAny, docToSmiles, docToMolfile, docToNative, computeProperties, formatForExtension, serialize } from "../chem/index";
+import { parseAny, docToSmiles, docToMolfile, docToNative, computeProperties, serialize } from "../chem/index";
 import { EditorResult } from "./modal";
 import { setSvg, setRich } from "../render/dom";
 import { errMsg } from "../chem/util";
+import { editCopy, readDrawing, readOnlyReason, textForFile } from "./chemfiles";
 import { parseEmbedSize } from "../attach/inbox";
 
 export type BlockLang = "smiles" | "mol" | "chemedit" | "cdxml" | "ket";
@@ -212,7 +213,6 @@ export class StructureView {
 export class ChemFileEmbed extends Component {
   constructor(private plugin: ChemEditPlugin, private containerEl: HTMLElement, private file: TFile) { super(); }
   async loadFile() {
-    const data = await this.plugin.app.vault.read(this.file);
     this.containerEl.empty();
     this.containerEl.addClass("chemedit-embed");
     // ![[file.cdxml|400x300]]: Obsidian puts the size on the embed element (width/height or the alt text)
@@ -221,15 +221,19 @@ export class ChemFileEmbed extends Component {
     if (sz.width) { this.containerEl.setCssStyles({ width: sz.width + "px" }); this.containerEl.addClass("has-width"); }
     if (sz.height) { this.containerEl.setCssStyles({ maxHeight: sz.height + "px" }); this.containerEl.addClass("has-size"); }
     let doc: ChemDoc;
-    try { doc = parseAny(data, formatForExtension(this.file.extension)); }
+    try { doc = await readDrawing(this.plugin.app, this.file); }
     catch (e) { this.containerEl.createDiv({ cls: "chemedit-error", text: `⚠ ${this.file.name}: ${errMsg(e)}` }); return; }
     this.plugin.view.mount(this.containerEl, doc, {
-      onEdit: () => this.plugin.openEditor(doc, async (r) => {
-        const f = formatForExtension(this.file.extension);
-        const out = f === "chemedit" ? r.native : f === "smiles" ? r.smiles : f === "mol" || f === "auto" ? r.molfile : serialize(r.doc, f);
-        await this.plugin.app.vault.modify(this.file, out);
-        void this.loadFile();
-      }, { title: `Edit ${this.file.name}` }),
+      onEdit: () => {
+        const ext = this.file.extension.toLowerCase();
+        if (readOnlyReason(ext)) { void editCopy(this.plugin.app, this.file); return; }
+        // the records of an .sdf file keep their names and data fields only in its own view
+        if (ext === "sdf" || ext === "sd") { void this.plugin.app.workspace.getLeaf("tab").openFile(this.file); return; }
+        this.plugin.openEditor(doc, async (r) => {
+          await this.plugin.app.vault.modify(this.file, textForFile(r.doc, ext));
+          void this.loadFile();
+        }, { title: `Edit ${this.file.name}` });
+      },
     });
   }
 }

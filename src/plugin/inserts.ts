@@ -4,6 +4,7 @@ import { App, Editor, FuzzySuggestModal } from "obsidian";
 import type ChemEditPlugin from "./main";
 import { nmrBlock } from "./nmrview";
 import { SYNTH_PLAN_EXAMPLE } from "./synthplan";
+import { UNITS_BLOCK } from "../units/block";
 
 interface BlockItem { name: string; desc: string; make: (p: ChemEditPlugin) => string | Promise<string | null> }
 
@@ -11,6 +12,7 @@ export const BLOCK_ITEMS: BlockItem[] = [
   { name: "Predicted NMR (¹H / ¹³C)", desc: "chem-nmr — spectrum, peak table and ACS text from a structure", make: (p) => new Promise((res) => p.openEditor(null, (r) => res(nmrBlock(r.smiles)), { title: "Structure for NMR prediction", saveLabel: "Predict" })) },
   { name: "Synthesis plan (mind map)", desc: "synthesis-plan — [[EXP-001]] -> [[EXP-002]], SMILES and labels", make: (p) => SYNTH_PLAN_EXAMPLE.replace("path: ELN", "path: " + p.settings.elnFolder) },
   { name: "Synthesis map (from experiments)", desc: "synthesis-map — automatic route map of the ELN", make: () => "```synthesis-map\nview: sequences\nheight: 520\n```\n" },
+  { name: "Units and uncertainty", desc: "chem-units — type quantities line by line; units convert and errors propagate", make: () => UNITS_BLOCK },
   { name: "Structure gallery of a folder", desc: "chem-gallery — every .mol/.sdf/.cdxml/… and smiles block in a folder", make: () => "```chem-gallery\npath: Chem\n```\n" },
   { name: "Status board (experiments by status)", desc: "eln-board — drag cards between Planned / Running / … / Completed, project progress, to-dos", make: (p) => "```eln-board\npath: " + p.settings.elnFolder + "\n```\n" },
   { name: "Experiment gallery", desc: "eln-gallery — experiment cards with scheme, status and yield", make: (p) => "```eln-gallery\npath: " + p.settings.elnFolder + "\n```\n" },

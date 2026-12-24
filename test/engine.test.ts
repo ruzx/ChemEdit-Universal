@@ -10,14 +10,28 @@ import { parsePlan, layoutPlan, serializePlan, viewGraph, makeFilter, stepReacti
 import { richRuns, plainOf } from "../src/chem/richtext";
 import { planToCdxml, planToSvg } from "../src/chem/planexport";
 import { cloneDoc, addAtom, addBond } from "../src/chem/model";
+import { codeNumbersIn, matchExperiment, attachMarkdown, parseAttachBlock, parseEmbedSize, splitEmbed } from "../src/attach/inbox";
 import { rowPasses, yieldColor, findView } from "../src/chem/views";
 import { buildSynthesis, contextFor, stepHistory } from "../src/chem/synthesis";
 import { parseLabQuery, matchTarget, hillFormula } from "../src/chem/search";
-import { calculateEln } from "../src/chem/eln";
 import { expandLink, linkUsable } from "../src/chem/context";
-import { codeNumbersIn, matchExperiment, attachMarkdown, parseAttachBlock, parseEmbedSize, splitEmbed } from "../src/attach/inbox";
 import { parseJcamp } from "../src/attach/jcamp";
 import { readDelimited } from "../src/attach/xlsx";
+import { setJournalStyle } from "../src/chem/journals";
+
+import { checkDrawing } from "../src/chem/check";
+import { drawingsInOffice, inflateHere } from "../src/chem/office";
+import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
+import { arrange } from "../src/chem/align";
+import { docBBox, components, newId } from "../src/chem/model";
+import { issueUrl, reportTitle, scrubPaths } from "../src/chem/report";
+import { runCalc } from "../src/units/calc";
+import { convert } from "../src/units/units";
+import { parseJcampAll } from "../src/spec/parsers";
+import { parseNmredata, isNmredata } from "../src/spec/mnova";
+
+/** a small CDX file, built in the CDX test and used again in the Office test */
+let sampleCdx = new Uint8Array(0);
 
 let fails = 0;
 const eq = (name: string, got: any, exp: any) => {
@@ -179,6 +193,19 @@ for (const [fmt, w] of [["rxn", writeRxn], ["cdxml", writeCdxml], ["ket", writeK
   eq("pyridine H2", predictNmr(parseAny("c1ccncc1")).h[0].shift > 8.3, true);
   eq("kekulé pyrrole NH kept", predictNmr(parseAny("C1=CNC=C1")).h.some((s) => s.exch), true);
   eq("spectrum svg", spectrumSvg(an.h, { nucleus: "1H", mhz: 400 }).includes("ce-nmr-sig"), true);
+  // fused heteroaromatics: the benzo ring is not symmetric (indole H4 7.65 / H7 7.40 / H6 7.19 / H5 7.12)
+  const ind = predictNmr(parseAny("c1ccc2[nH]ccc2c1")).h.filter((s) => !s.exch && s.shift > 7.0).map((s) => s.shift);
+  eq("indole benzo H all different", new Set(ind.map((x) => x.toFixed(2))).size, ind.length);
+  near("indole H4", Math.max(...ind), 7.65, 0.15);
+  const q = predictNmr(parseAny("c1ccc2ncccc2c1")).h.map((s) => s.shift);
+  near("quinoline H8", q.sort((a, b) => b - a)[2], 8.11, 0.2);
+  near("aryl acetate CH3", predictNmr(parseAny("CC(=O)Oc1ccccc1")).h.find((s) => s.n === 3)!.shift, 2.29, 0.15);
+  near("Boc NH", predictNmr(parseAny("CC(C)(C)OC(=O)NCC")).h.find((s) => s.exch)!.shift, 4.7, 0.3);
+  near("anilide NH", predictNmr(parseAny("CC(=O)Nc1ccccc1")).h.find((s) => s.exch)!.shift, 7.3, 0.3);
+  // 8-aminoquinoline amides: chelated N-H and deshielded H-7
+  near("8-AQ benzamide NH", predictNmr(parseAny("O=C(Nc1cccc2cccnc12)c1ccccc1")).h.find((s) => s.exch)!.shift, 10.7, 0.3);
+  near("8-AQ acetamide NH", predictNmr(parseAny("CC(=O)Nc1cccc2cccnc12")).h.find((s) => s.exch)!.shift, 9.8, 0.3);
+  eq("8-AQ H-7 deshielded", Math.max(...predictNmr(parseAny("CC(=O)Nc1cccc2cccnc12")).h.filter((s) => !s.exch).map((s) => s.shift)) > 8.5, true);
 }
 // synthesis-plan parser
 {
@@ -278,6 +305,7 @@ for (const [fmt, w] of [["rxn", writeRxn], ["cdxml", writeCdxml], ["ket", writeK
   bytes.push(4, 3, 2, 1, ...new Array(16).fill(0));
   obj(0x8000, 1, () => {
     prop(0x0805, le32(14.4 * 65536));
+    prop(0x0300, [...le16(3), ...[65535, 65535, 65535, 0, 0, 0, 65535, 0, 0].flatMap(le16)]);
     obj(0x8001, 2, () => {
       obj(0x8003, 3, () => {
         obj(0x8004, 10, () => prop(0x0200, P(100, 100)));
@@ -288,16 +316,22 @@ for (const [fmt, w] of [["rxn", writeRxn], ["cdxml", writeCdxml], ["ket", writeK
       });
       obj(0x8007, 30, () => { prop(0x0a00, le16(1)); prop(0x0a02, le16(2)); prop(0x0204, [...le32(110 * 65536), ...le32(200 * 65536), ...le32(110 * 65536), ...le32(150 * 65536)]); });
       obj(0x8006, 40, () => { prop(0x0200, P(160, 95)); const txt = [..."NaH, THF"].map((c) => c.charCodeAt(0)); prop(0x0700, [...le16(0), ...txt]); });
+      // as ChemDraw 22 writes it: arrow object, colours, styled text in UTF-8
+      obj(0x8021, 41, () => { prop(0x0204, [...le32(200 * 65536), ...le32(150 * 65536), ...le32(210 * 65536), ...le32(200 * 65536)]); prop(0x0207, [...le32(200 * 65536), ...le32(205 * 65536), ...le32(0)]); prop(0x0208, [...le32(150 * 65536), ...le32(205 * 65536), ...le32(0)]); prop(0x0a35, le16(2)); prop(0x0a2f, le16(1)); prop(0x0301, le16(4)); });
+      obj(0x8006, 42, () => { prop(0x0200, P(160, 195)); const a = [...new TextEncoder().encode("25 °C, K")], z = [...new TextEncoder().encode("2CO3")]; prop(0x0709, [...le16(3), ...[0, 3, 0, 144, 0].flatMap(le16), ...[a.length, 3, 32, 144, 0].flatMap(le16), ...[a.length + 1, 3, 1, 144, 4].flatMap(le16), ...a, ...z]); });
     });
   });
   u16(0);
   const d = parseCdx(new Uint8Array(bytes));
+  sampleCdx = new Uint8Array(bytes);
   eq("cdx atoms", d.atoms.map((a) => a.el), ["C", "C", "O"]);
   eq("cdx charge", d.atoms[2].charge, -1);
   eq("cdx bonds", d.bonds.map((b) => [b.order, b.stereo]), [[2, 0], [1, 1]]);
   eq("cdx coords (x,y order, bond length)", [Math.round(d.atoms[1].x - d.atoms[0].x), Math.round(d.atoms[0].y)], [1, Math.round(100 / 14.4)]);
-  eq("cdx arrow head on the left of the box", d.arrows.length === 1 && d.arrows[0].x2 > d.arrows[0].x1, true);
-  eq("cdx text", d.texts.map((t) => t.text), ["NaH, THF"]);
+  eq("cdx arrow head on the left of the box", d.arrows.length === 2 && d.arrows[0].x2 > d.arrows[0].x1, true);
+  eq("cdx text", d.texts.map((t) => plainOf(richRuns(t.text))), ["NaH, THF", "25 °C, K2CO3"]);
+  eq("cdx arrow object with colour", [d.arrows[1].kind, d.arrows[1].x2 > d.arrows[1].x1, d.arrows[1].color], ["forward", true, "#ff0000"]);
+  eq("cdx subscript, bold and size", [/<sub>2<\/sub>/.test(d.texts[1].text), /<b>/.test(d.texts[1].text), d.texts[1].text], [true, true, d.texts[1].text]);
   const mol = "\n  test\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\nM  END";
   const ct = mol.split("\n").flatMap((l) => [l.length, ...[...l].map((c) => c.charCodeAt(0))]);
   eq("mdlct → molfile", mdlctToMolfile(new Uint8Array(ct)), mol);
@@ -491,6 +525,19 @@ const CDX = `<?xml version="1.0" encoding="UTF-8" ?>
   eq("cdx reads from the document object", [d.atoms.length, d.bonds.length, d.atoms.map((a) => a.el).join(","), d.style?.bondLength], [2, 1, "C,O", 30]);
 }
 
+// journal drawing styles (ChemDraw style sheets)
+{
+  const d = parseAny("CC(=O)Oc1ccccc1C(=O)O");
+  eq("default CDXML is ACS 1996", /BondLength="14.40" LineWidth="0.60"/.test(writeCdxml(d)), true);
+  const acsSvg = renderSVG(d, { bondLength: 30 });
+  setJournalStyle("rsc");
+  eq("RSC CDXML header", /BondLength="12.19" LineWidth="0.45" BoldWidth="1.59" HashSpacing="1.76" MarginWidth="1.25" BondSpacing="20"/.test(writeCdxml(d)), true);
+  eq("RSC changes the drawing", renderSVG(d, { bondLength: 30 }) !== acsSvg, true);
+  eq("RSC CDXML still parses", parseCdxml(writeCdxml(d)).atoms.length, d.atoms.length);
+  setJournalStyle("nonsense");
+  eq("unknown style falls back to ACS", renderSVG(d, { bondLength: 30 }), acsSvg);
+}
+
 {
   eq("attach: experiment code in file names", [codeNumbersIn("EXP-450_1H.jdx", "EXP"), codeNumbersIn("IMG exp450 tlc.jpg", "EXP"), codeNumbersIn("EXPO-12.jpg", "EXP"), codeNumbersIn("EXP-4501.jpg", "EXP")], [[450], [450], [], [4501]]);
   eq("attach: file matched to experiment by number", matchExperiment("EXP-45_HPLC.csv", "EXP", [{ code: "EXP-450" }, { code: "EXP-045" }])?.code, "EXP-045");
@@ -542,6 +589,167 @@ const CDX = `<?xml version="1.0" encoding="UTF-8" ?>
   eq("attach: CSV with semicolons and quotes", readDelimited('a;b\n1;"x;y"\n'), [["a", "b"], ["1", "x;y"]]);
 }
 
-console.log(fails ? `\n${fails} FAILURES` : "\nALL OK");
-process.exit(fails ? 1 : 0);
+// ---------------------------------------------------------------- drawing check
+{
+  const msgs = (s: string) => checkDrawing(parseAny(s)).map((p) => p.message);
+  for (const s of ["CC(=O)Oc1ccccc1C(=O)O", "C[N+](C)(C)C", "O=S(=O)(O)O", "O=[N+]([O-])c1ccccc1", "F[B-](F)(F)F", "c1ccc(cc1)B(O)O", "CC(C)(C)OC(=O)N[C@@H](C)C(=O)O", "CCBr.[Na+].[I-]>>CCI.[Na+].[Br-]"]) eq("check: nothing to report for " + s, msgs(s), []);
+  const five = smilesToDoc("CC(C)(C)C"); addBond(five, 2, addAtom(five, "C", 9, 9).id, 1);
+  const p = checkDrawing(five);
+  eq("check: five bonds to carbon", [p[0]?.level, p[0]?.message, p[0]?.atoms], ["error", "Carbon has 5 bonds, the most is 4.", [2]]);
+  const over = smilesToDoc("CCO"); addAtom(over, "C", over.atoms[0].x + 0.02, over.atoms[0].y);
+  eq("check: atoms on top of each other", checkDrawing(over).map((x) => x.message), ["Two atoms lie on top of each other but are not joined."]);
+  {
+    const nick = (t: string) => { const x = parseCdxml(`<CDXML BondLength="14.4"><page><fragment id="1"><n id="2" p="10 10"/><n id="3" p="20 10" NodeType="Nickname"><t p="18 12"><s font="3" size="10" face="96">${t}</s></t></n><b id="4" B="2" E="3"/></fragment></page></CDXML>`); return computeProperties(x)?.formula; };
+    eq("cdxml: elements and reversed groups stored as nicknames count in the formula", ["Cl", "H", "MeO", "MeO2S", "PhthN", "CO2nBu"].map(nick), ["CH3Cl", "CH4", "C2H6O", "C2H6O2S", "C9H7NO2", "C6H12O2"]);
+  }
+  {
+    // group labels survive saving as CDXML, with their atoms inside
+    const d = smilesToDoc("Cc1ccccc1"), me = d.atoms[0]; Object.assign(me, { el: "*", label: "CO2Me", expand: "C(=O)OC" });
+    const xml = writeCdxml(d), back = parseCdxml(xml);
+    eq("cdxml: a group stays a label and keeps its atoms", [back.atoms.length, back.atoms.filter((a) => a.label === "CO2Me").length, /ExternalConnectionPoint/.test(xml), computeProperties(back)?.formula], [7, 1, true, "C8H8O2"]);
+  }
+  eq("check: one of two stereocentres open", msgs("C[C@H](O)C(F)Cl"), ["1 of 2 stereocentres in this structure has no wedge or hash."]);
+  eq("check: no stereocentre drawn is fine", msgs("CC(O)C(F)Cl"), []);
+  eq("check: charge lost over the arrow", msgs("CC[O-]>>CCO"), ["The charge is −1 before the arrow and 0 after it."]);
+}
+// ---------------------------------------------------------------- problem report
+{
+  eq("report: title", reportTitle("bug", "\n  Ring tool fails \nsecond line"), "[Bug] Ring tool fails");
+  const long = issueUrl("https://github.com/a/b", "Bug: x", "é ".repeat(5000), 1900);
+  eq("report: link stays within the limit", [long.url.length <= 1900, long.truncated, decodeURIComponent(long.url).includes("\ufffd")], [true, true, false]);
+  const short = issueUrl("https://github.com/a/b", "Bug: x & y", "text #1", 1900);
+  eq("report: short text is complete", [short.truncated, new URL(short.url).searchParams.get("body"), new URL(short.url).searchParams.get("title")], [false, "text #1", "Bug: x & y"]);
+  const s = scrubPaths("ENOENT C:\\Users\\someone\\Documents\\secret plan.cdxml and /home/someone/x.mol");
+  eq("report: no folder or user names", [/someone|secret/.test(s), s.includes("ENOENT")], [false, true]);
+  const leak = ["Cannot read \"CC(=O)Oc1ccccc1C(=O)O\"", "Bad SMILES: CC(=O)Oc1ccccc1C(=O)O", "Unknown name “secret compound 7”", "no atom in [Na+].[S-]c1ccccc1", "InChI=1S/CH4/h1H4 failed"].map(scrubPaths);
+  eq("report: no structures or quoted text", leak.map((x) => /c1cc|secret|1S/.test(x)), [false, false, false, false, false]);
+  eq("report: ordinary messages stay readable", ["Cannot read properties of undefined (reading 'atoms')", "Failed to execute 'put' on 'IDBObjectStore'", "x.foo is not a function"].map(scrubPaths), ["Cannot read properties of undefined (reading 'atoms')", "Failed to execute 'put' on 'IDBObjectStore'", "x.foo is not a function"]);
+}
+// ---------------------------------------------------------------- unpacking on phones without DecompressionStream
+{
+  const raw = new TextEncoder().encode("ChemDraw ".repeat(3000) + Array.from({ length: 4000 }, (_, i) => String.fromCharCode(33 + (i * 7919) % 90)).join(""));
+  const same = (b: Uint8Array) => b.length === raw.length && b.every((v, i) => v === raw[i]);
+  eq("inflate without the browser", [same(inflateHere(deflateRawSync(raw), "deflate-raw")), same(inflateHere(deflateSync(raw), "deflate")), same(inflateHere(gzipSync(raw), "gzip"))], [true, true, true]);
+}
+// ---------------------------------------------------------------- units
+{
+  const r = runCalc("m = 125.3 ± 0.2 mg\nM1 = 328.18 g/mol\nn = m/M1 -> µmol\nV = 2.00 ± 0.02 mL\nc = n/V -> mM\nx = m + V\nr = m/m");
+  near("units: mmol/L from mass and volume", r[4].v!, 125.3 / 328.18 * 1000 / 2, 1e-6);
+  near("units: error propagates", r[4].u! / r[4].v!, Math.hypot(0.2 / 125.3, 0.01), 1e-6);
+  eq("units: adding mass to volume is refused, m/m has no error", [r[5].kind, r[6].u], ["error", 0]);
+  near("units: molar", convert(50, "mM", "mol/L"), 0.05, 1e-9);
+  near("units: kcal to kJ", convert(1, "kcal", "kJ"), 4.184, 1e-9);
+}
+// ---------------------------------------------------------------- spectra files
+{
+  const one = (t: string, n: string) => `##TITLE=${t}\n##JCAMP-DX=4.24\n##DATA TYPE=${n}\n##XUNITS=1/CM\n##YUNITS=ABSORBANCE\n##FIRSTX=400\n##LASTX=404\n##NPOINTS=5\n##XFACTOR=1\n##YFACTOR=1\n##XYDATA=(X++(Y..Y))\n400 1 2 3 4 5\n##END=\n`;
+  const both = parseJcampAll(`##TITLE=both\n##JCAMP-DX=4.24\n##DATA TYPE=LINK\n##BLOCKS=2\n${one("a", "INFRARED SPECTRUM")}${one("b", "INFRARED SPECTRUM")}##END=\n`);
+  eq("spectra: every spectrum of a JCAMP file", both.map((s) => [s.title, s.x.length, s.y[4]]), [["a", 5, 5], ["b", 5, 5]]);
+  const nd = "\n  t\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0\nM  END\n> <NMREDATA_VERSION>\n1.1\\\n\n> <NMREDATA_ASSIGNMENT>\na, 7.26, 1\\\n\n> <NMREDATA_1D_1H>\nLarmor=400.13\\\n7.26, S=s, E=1, L=a\\\n\n$$$$\n";
+  const p = parseNmredata(nd);
+  eq("spectra: NMReDATA", [isNmredata(nd), p.spectra[0]?.larmor, p.spectra[0]?.signals[0]?.shift], [true, 400.13, 7.26]);
+}
 
+// ---------------------------------------------------------------- line up
+{
+  const make = () => {
+    const d = smilesToDoc("CCO.c1ccccc1.CC(C)C");
+    components(d).forEach((c, i) => { for (const id of c) { const a = d.atoms.find((x) => x.id === id)!; a.x += [0, 9, 31][i]; a.y += [0, 3, -2][i]; } });
+    const ring = docBBox(d, new Set(components(d)[1]));
+    d.texts.push({ id: newId(d), x: (ring.minX + ring.maxX) / 2, y: ring.maxY + 0.9, text: "2a" });
+    return d;
+  };
+  const boxes = (d: ReturnType<typeof make>) => components(d).map((c) => docBBox(d, new Set(c)));
+  const r = make(), before = r.texts[0].y - boxes(r)[1].maxY; arrange(r, "row");
+  const mids = boxes(r).map((b) => (b.minY + b.maxY) / 2);
+  near("line up: same height", Math.max(...mids) - Math.min(...mids), 0, 1e-6);
+  near("line up: the number stays under its structure", r.texts[0].y - boxes(r)[1].maxY, before, 1e-6);
+  const w = make(), tb = boxes(w)[2]; w.texts.push({ id: newId(w), x: tb.maxX + 6, y: 9, text: "R–C≡C–R" }, { id: newId(w), x: tb.maxX + 6, y: 10, text: "2b" }); arrange(w, "row");
+  near("line up: a number stays under a formula written as text", w.texts[2].y - w.texts[1].y, 1, 1e-6);
+  const g = make(); arrange(g, "gapX"); const b = boxes(g);
+  near("line up: equal gaps", (b[1].minX - b[0].maxX) - (b[2].minX - b[1].maxX), 0, 1e-6);
+  const l = make(); arrange(l, "left", new Set([components(l)[0][0], components(l)[2][0]])); const x = boxes(l);
+  eq("line up: only what is selected", [Math.abs(x[0].minX - x[2].minX) < 1e-6, x[1].minX === boxes(make())[1].minX], [true, true]);
+}
+
+// ---------------------------------------------------------------- ChemDraw drawings in Office files
+/** A compound file with streams in the root; streams under 4096 bytes go to the mini stream, as Office writes them. */
+function makeOle(streams: Array<[string, Uint8Array]>): Uint8Array {
+  const S = 512, up = (n: number, u: number) => Math.ceil(n / u);
+  const minis = streams.filter(([, d]) => d.length < 4096), bigs = streams.filter(([, d]) => d.length >= 4096);
+  const miniFat: number[] = [], start = new Map<string, number>();
+  for (const [n, d] of minis) { start.set(n, miniFat.length); const k = up(d.length, 64); for (let i = 1; i <= k; i++) miniFat.push(i < k ? miniFat.length + 1 : 0xfffffffe); }
+  const mini = new Uint8Array(miniFat.length * 64);
+  for (const [n, d] of minis) mini.set(d, start.get(n)! * 64);
+  const parts: Uint8Array[] = [], fat: number[] = [];
+  const put = (d: Uint8Array) => { const at = fat.length, k = up(d.length, S); for (let i = 1; i <= k; i++) fat.push(i < k ? fat.length + 1 : 0xfffffffe); const p = new Uint8Array(k * S); p.set(d); parts.push(p); return k ? at : 0xfffffffe; };
+  const words = (a: number[], fill: number) => { const o = new Uint8Array(up(a.length * 4, S) * S), v = new DataView(o.buffer); for (let i = 0; i < o.length / 4; i++) v.setUint32(i * 4, a[i] ?? fill, true); return o; };
+  const miniAt = put(mini), miniFatAt = put(words(miniFat, 0xffffffff));
+  for (const [n, d] of bigs) start.set(n, put(d));
+  const dir = new Uint8Array(up((streams.length + 1) * 128, S) * S), dv = new DataView(dir.buffer);
+  [["Root Entry", mini] as [string, Uint8Array], ...streams].forEach(([n, d], i) => {
+    [...n].forEach((c, k) => dv.setUint16(i * 128 + k * 2, c.charCodeAt(0), true));
+    dv.setUint16(i * 128 + 64, n.length * 2 + 2, true); dir[i * 128 + 66] = i ? 2 : 5;
+    dv.setUint32(i * 128 + 116, i ? start.get(n)! : miniAt, true); dv.setUint32(i * 128 + 120, d.length, true);
+  });
+  const dirAt = put(dir), fatAt = fat.length; fat.push(0xfffffffd); parts.push(words(fat, 0xffffffff));
+  const head = new Uint8Array(S), hv = new DataView(head.buffer);
+  head.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  ([[26, 3], [28, 0xfffe], [30, 9], [32, 6]] as const).forEach(([p, v]) => hv.setUint16(p, v, true));
+  ([[44, 1], [48, dirAt], [56, 4096], [60, miniFatAt], [64, 1], [68, 0xfffffffe]] as const).forEach(([p, v]) => hv.setUint32(p, v, true));
+  for (let i = 0; i < 109; i++) hv.setUint32(76 + i * 4, i ? 0xffffffff : fatAt, true);
+  return new Uint8Array(Buffer.concat([head, ...parts]));
+}
+function makeZip(files: Record<string, string | Uint8Array>): Uint8Array {
+  const local: Buffer[] = [], central: Buffer[] = [];
+  let at = 0;
+  Object.entries(files).forEach(([name, d], i) => {
+    const raw = Buffer.from(d as string), body = i % 2 ? raw : deflateRawSync(raw), n = Buffer.from(name);
+    const l = Buffer.alloc(30), c = Buffer.alloc(46);
+    l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(n.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(i % 2 ? 0 : 8, 10); c.writeUInt32LE(body.length, 20); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+    local.push(l, n, body); central.push(c, n); at += 30 + n.length + body.length;
+  });
+  const cd = Buffer.concat(central), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(central.length / 2, 10); e.writeUInt32LE(at, 16);
+  return new Uint8Array(Buffer.concat([...local, cd, e]));
+}
+async function officeTests() {
+  const rel = (o: Record<string, string>) => `<Relationships>${Object.entries(o).map(([id, t]) => `<Relationship Id="${id}" Type="x" Target="${t}"/>`).join("")}</Relationships>`;
+  const small = makeOle([["CONTENTS", sampleCdx], ["\x01CompObj", new Uint8Array(90)]]);
+  const large = makeOle([["\x01CompObj", new Uint8Array(90)], ["CONTENTS", new Uint8Array([...sampleCdx, ...new Uint8Array(6000)])]]);
+  const show = async (b: Uint8Array) => { const r = await drawingsInOffice(b); return [...r.drawings.map((d) => `${d.place}:${d.doc.atoms.length}/${d.doc.arrows.length}/${d.doc.texts.length}`), ...(r.failed ? ["failed " + r.failed] : [])]; };
+  // slide order comes from presentation.xml, not from the file names; the preview picture adds nothing twice
+  eq("office: pptx", await show(makeZip({
+    "ppt/presentation.xml": '<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId1"/></p:sldIdLst>',
+    "ppt/_rels/presentation.xml.rels": rel({ rId1: "slides/slide1.xml", rId2: "slides/slide2.xml" }),
+    "ppt/slides/slide1.xml": '<a><mc:Choice><p:oleObj r:id="rId5"/></mc:Choice><mc:Fallback><p:oleObj r:id="rId5"/><a:blip r:embed="rId6"/></mc:Fallback></a>',
+    "ppt/slides/_rels/slide1.xml.rels": rel({ rId5: "../embeddings/oleObject1.bin", rId6: "../media/image1.emf" }),
+    "ppt/slides/slide2.xml": '<p:oleObj r:id="rId1"/>', "ppt/slides/_rels/slide2.xml.rels": rel({ rId1: "/ppt/embeddings/oleObject2.bin" }),
+    "ppt/embeddings/oleObject1.bin": small, "ppt/embeddings/oleObject2.bin": large, "ppt/media/image1.emf": new Uint8Array([1, 0, 0, 0, ...sampleCdx]),
+  })), ["Slide 1:3/2/2", "Slide 2:3/2/2"]);
+  eq("office: docx, also a drawing kept only in a picture", await show(makeZip({
+    "word/document.xml": '<o:OLEObject r:id="rId2"/><v:imagedata r:id="rId1"/>', "word/_rels/document.xml.rels": rel({ rId1: "media/image1.pdf", rId2: "embeddings/oleObject1.bin" }),
+    "word/embeddings/oleObject1.bin": makeOle([["CONTENTS", new TextEncoder().encode("no chemistry")]]),
+    "word/media/image1.pdf": new Uint8Array(Buffer.concat([Buffer.from("%PDF-1.4 1 0 obj<<>>\nstream\n"), deflateSync(Buffer.concat([Buffer.from("xx"), sampleCdx])), Buffer.from("\nendstream endobj")])),
+  })), [":3/2/2"]);
+  eq("office: xlsx", await show(makeZip({
+    "xl/workbook.xml": '<sheets><sheet name="A" sheetId="1" r:id="rId1"/><sheet name="R &amp; D" sheetId="2" r:id="rId2"/></sheets>',
+    "xl/_rels/workbook.xml.rels": rel({ rId1: "worksheets/sheet1.xml", rId2: "worksheets/sheet2.xml" }), "xl/worksheets/sheet1.xml": "<w/>",
+    "xl/worksheets/sheet2.xml": '<oleObject r:id="rId3"/>', "xl/worksheets/_rels/sheet2.xml.rels": rel({ rId3: "../embeddings/oleObject1.bin" }), "xl/embeddings/oleObject1.bin": small,
+  })), ["R & D:3/2/2"]);
+  eq("office: old Word", await show(large), [":3/2/2"]);
+  const packed = deflateSync(small), recs = Buffer.alloc(24 + packed.length);
+  recs.writeUInt16LE(0x0f, 0); recs.writeUInt16LE(0x03e8, 2); recs.writeUInt32LE(16 + packed.length - 4, 4); // a container around it
+  recs.writeUInt16LE(0x10, 8); recs.writeUInt16LE(0x1011, 10); recs.writeUInt32LE(packed.length + 4, 12); recs.writeUInt32LE(small.length, 16); packed.copy(recs, 20);
+  eq("office: old PowerPoint", await show(makeOle([["PowerPoint Document", new Uint8Array(recs)]])), [":3/2/2"]);
+  const err = async (b: Uint8Array) => drawingsInOffice(b).then(() => "", (e: Error) => e.message);
+  eq("office: password, wrong and cut files", [await err(makeOle([["EncryptedPackage", new Uint8Array(100)]])), await err(new Uint8Array(100)), await err(makeZip({ "word/document.xml": "x" }).subarray(0, 60))],
+    ["the file is protected with a password", "this is not a Word, PowerPoint or Excel file", "the file is damaged"]);
+  eq("office: nothing inside", await show(makeZip({ "word/document.xml": "<w/>" })), []);
+}
+
+void officeTests().catch((e) => { fails++; console.log("FAIL office", e); }).then(() => {
+  console.log(fails ? `\n${fails} FAILURES` : "\nALL OK");
+  process.exit(fails ? 1 : 0);
+});

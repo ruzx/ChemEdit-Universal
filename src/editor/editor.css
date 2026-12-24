@@ -31,6 +31,11 @@ display:flex;flex-direction:column;height:100%;min-height:360px;background:var(-
 .ce-an-copy{margin-top:10px;width:100%;border-color:var(--ce-border)}
 .ce-an-empty{color:var(--ce-muted)}
 .ce-status{display:flex;gap:14px;align-items:center;padding:3px 10px;border-top:1px solid var(--ce-border);background:var(--ce-panel);color:var(--ce-muted);font-size:12px;white-space:nowrap;overflow:hidden;min-height:24px;flex:none}
+.ce-status .ce-check{flex:none;border:1px solid var(--ce-border);border-radius:9px;background:none;box-shadow:none;color:var(--ce-muted);font:inherit;font-size:11.5px;height:18px;line-height:16px;padding:0 8px;margin:0}
+.ce-status .ce-check:not(:disabled){cursor:pointer;font-weight:600}
+.ce-status .ce-check:not(:disabled):hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.ce-status .ce-check-note{color:#a35c00;border-color:currentColor}.ce-status .ce-check-err{color:#c62a2f;border-color:currentColor}
+[data-theme=dark] .ce-status .ce-check-note,.theme-dark .ce-status .ce-check-note{color:#f0b45a}[data-theme=dark] .ce-status .ce-check-err,.theme-dark .ce-status .ce-check-err{color:#ff8f8f}
 .ce-status b{color:var(--ce-ink);font-weight:600}
 .ce-status .ce-smiles{overflow:hidden;text-overflow:ellipsis;cursor:copy;font-family:var(--font-monospace);flex:1;min-width:0}
 .ce-pop{position:absolute;z-index:50;background:var(--ce-bg);border:1px solid var(--ce-border);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px}

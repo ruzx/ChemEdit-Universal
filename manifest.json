@@ -1,7 +1,7 @@
 {
   "id": "chemedit-universal",
   "name": "ChemEdit Universal",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "minAppVersion": "1.7.2",
   "description": "Chemical structure editor (SMILES, Molfile, SDF, RXN, CDXML, KET, CML, PDB, SVG/PNG) with a lab workspace: ELN, compounds, inventory, orders, equipment, protocols, 25 lab calculators, HTE planner, NMR prediction and synthesis maps. Works on mobile.",
   "author": "Ruzal Sitdikov",

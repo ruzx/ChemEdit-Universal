@@ -8,6 +8,8 @@ import { isElement, periodicLayout } from "../chem/elements";
 import { cleanComponents, freeDirection, polyRadius } from "../chem/layout";
 import { parseAny, docToSmiles, docToMolfile, docToNative, formatForExtension, writeCdxml, writeRxn, writeKet, docToSdf, serialize } from "../chem/index";
 import { analyse } from "../chem/analysis";
+import { arrange, arrangeCount, type Arrange } from "../chem/align";
+import { checkDrawing, type Problem } from "../chem/check";
 import { svgToPngBlob } from "../render/png";
 import { PopupMenu, MenuEntry } from "./menu";
 import { computeProperties } from "../chem/props";
@@ -652,6 +654,7 @@ export class ChemEditor {
       { label: "Flip horizontal", action: () => this.flip(true) },
       { label: "Flip vertical", action: () => this.flip(false) },
       { label: "Rotate", submenu: [{ label: "90° clockwise", action: () => this.rotateBy(90) }, { label: "90° counter-clockwise", action: () => this.rotateBy(-90) }, { label: "180°", action: () => this.rotateBy(180) }] },
+      { label: "Line up", submenu: this.arrangeMenu() },
       { label: "Clean up selection", action: () => this.clean() },
       { label: "Abbreviate groups", action: () => this.abbreviate() },
       { label: "Expand abbreviations", action: () => this.expandLabels() },
@@ -659,6 +662,18 @@ export class ChemEditor {
       { label: "Analysis of selection", action: () => { this.analysisOn = false; this.toggleAnalysis(); } },
       { label: "Deselect", action: () => { this.sel.clear(); this.renderOverlay(); } },
     ];
+  }
+
+  private arrangeMenu(): MenuEntry[] {
+    // only what is selected: in a finished scheme with tables and boxes, moving everything would pull it apart
+    const it = (label: string, how: Arrange): MenuEntry => ({
+      label, action: () => {
+        const sel = this.selAllIds();
+        if (arrangeCount(this.doc, sel) < 2) { this.toast("Select two or more structures or arrows first"); return; }
+        this.mutate(() => arrange(this.doc, how, sel));
+      },
+    });
+    return [it("In a row", "row"), it("In a column", "column"), "-", it("Left edges", "left"), it("Right edges", "right"), it("Top edges", "top"), it("Bottom edges", "bottom"), "-", it("Equal gaps across", "gapX"), it("Equal gaps down", "gapY")];
   }
 
   private canvasMenu(): MenuEntry[] {
@@ -902,10 +917,63 @@ export class ChemEditor {
     // formula, mass and SMILES take a while on big schemes: not while dragging, and only once things settle
     this.statusTimer = window.setTimeout(() => { if (this.drag) this.scheduleStatus(); else this.updateStatus(); }, 200);
   }
+  /** Live drawing check at the start of the status bar: click it for the list, click a problem to see where it is. */
+  private checkChip() {
+    let list: Problem[] = [];
+    try { list = checkDrawing(this.doc); } catch { return; }
+    const n = list.length, err = list.some((p) => p.level === "error");
+    const b = this.el("button", "ce-check" + (err ? " ce-check-err" : n ? " ce-check-note" : ""), this.statusEl);
+    b.type = "button";
+    b.textContent = n ? `⚠ ${n} to check` : "✓ Checked";
+    b.title = n ? list.map((p) => p.message).join("\n") : "No valence, overlap, label, stereo, charge or numbering problems found";
+    if (!n) { b.disabled = true; return; }
+    b.addEventListener("click", () => {
+      const r = b.getBoundingClientRect(), rr = this.root.getBoundingClientRect();
+      this.closePop();
+      this.menu.show(list.slice(0, 14).map((p) => ({ label: (p.level === "error" ? "✕ " : "• ") + p.message, action: () => this.showAtoms(p.atoms) })), r.left - rr.left, Math.max(0, r.top - rr.top - 40 - 28 * Math.min(n, 14)));
+    });
+  }
+  /** Select atoms and bring them into view. */
+  private showAtoms(ids: number[]) {
+    const at = ids.map((id) => getAtom(this.doc, id)).filter((a): a is Atom => !!a);
+    if (!at.length) return;
+    this.setTool({ k: "select" });
+    this.sel = new Set(at.map((a) => a.id));
+    const x = at.reduce((s, a) => s + a.x, 0) / at.length, y = at.reduce((s, a) => s + a.y, 0) / at.length;
+    const p = this.toScreen({ x, y }), w = this.wrap.clientWidth, h = this.wrap.clientHeight;
+    if (at.some((a) => { const q = this.toScreen(a); return q.x < 20 || q.y < 20 || q.x > w - 20 || q.y > h - 20; })) { this.panX += w / 2 - p.x; this.panY += h / 2 - p.y; this.applyView(); }
+    this.renderOverlay();
+    this.focus();
+  }
+
+  /** Every tool, template and command by name (for the host's command search). */
+  commands(): Array<{ group: string; label: string; hint?: string; run: () => void }> {
+    const out: Array<{ group: string; label: string; hint?: string; run: () => void }> = [];
+    for (const [id, g] of this.groups) for (const v of g.variants) {
+      const key = /\(([^)]{1,8})\)/.exec(v.title)?.[1];
+      out.push({ group: id === "tmpl" ? "Template" : "Tool", label: v.title.split(" (")[0].split(" —")[0].replace(" template", ""), hint: key, run: () => { this.setTool(v.tool); this.focus(); } });
+    }
+    const walk = (items: MenuEntry[], pre: string) => {
+      for (const it of items) {
+        if (it === "-" || it.disabled) continue;
+        if (it.submenu) walk(it.submenu, it.label.replace(/…$/, "") + " ");
+        else if (it.action) { const run = it.action; out.push({ group: "Drawing", label: pre + it.label, hint: it.shortcut, run: () => { void run(); this.focus(); } }); }
+      }
+    };
+    walk(this.structureMenu(), "");
+    walk(this.exportMenu(), "");
+    walk(this.arrangeMenu(), "Line up: ");
+    out.push({ group: "Drawing", label: "Flip horizontal", run: () => this.flip(true) }, { group: "Drawing", label: "Flip vertical", run: () => this.flip(false) },
+      { group: "Drawing", label: "Fit to view", hint: "Ctrl+0", run: () => this.fit() }, { group: "Drawing", label: "Analysis panel: formula, mass, HRMS ions", run: () => this.toggleAnalysis() },
+      { group: "Drawing", label: "Shortcuts and help", hint: "?", run: () => this.showHelp(null) });
+    return out;
+  }
+
   private updateStatus() {
     this.updateAnalysis();
     clearEl(this.statusEl);
     if (!this.doc.atoms.length) { this.statusEl.textContent = "Draw a structure — click to add bonds, drag to set direction, hover + keys for quick edits. Press ? for help."; return; }
+    this.checkChip();
     let props = null, smi = "";
     try { props = computeProperties(this.doc, this.doc.arrows.length ? "products" : "all"); } catch { /* ignore */ }
     try { smi = this.getSmiles(); } catch (e) { smi = "⚠ " + errMsg(e); }

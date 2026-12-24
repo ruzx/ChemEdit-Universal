@@ -13,7 +13,7 @@ export class HeadlessShim {
   async getSmiles() { return chem.docToSmiles(this.doc); }
   async getMolfile() { return chem.docToMolfile(this.doc); }
   async getKet() { return chem.docToNative(this.doc); }
-  async getRxn() { return chem.docToMolfile(this.doc); }
+  async getRxn() { return chem.serialize(this.doc, "rxn"); }
   async generateImage(_data?: string, _o?: unknown) { return this.plugin.svgFor(this.doc, { forFile: true }); }
   async layout() { chem.cleanComponents(this.doc, null); }
 }
@@ -43,6 +43,7 @@ export function buildChemEditAPI(plugin: ChemEditPlugin): ChemEditAPI {
     if (f === "svg") return plugin.svgFor(doc, { forFile: true, withMeta: true });
     if (f === "smiles" || f === "smi" || f === "smarts") return chem.docToSmiles(doc);
     if (f === "ket" || f === "chemedit" || f === "json") return chem.docToNative(doc);
+    if (f === "rxn" || f === "cdxml" || f === "sdf" || f === "cml" || f === "mol2" || f === "xyz") return chem.serialize(doc, f);
     return chem.docToMolfile(doc);
   };
   const open = (data: string, format: string, onSave: SaveCallback) => plugin.openKetcherModal(data, format, onSave);

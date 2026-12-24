@@ -12,6 +12,7 @@ import { parseElnYaml } from "./eln";
 import { calculateEln } from "../chem/eln";
 import { parseAny, docToSmiles, formatForExtension, serialize } from "../chem/index";
 import { parseCdx } from "../chem/cdx";
+import { readOnlyReason } from "./chemfiles";
 import { readClip, saveAttachment, stamp } from "./clipboard";
 import { stripCarbonHydrogens, ChemDoc } from "../chem/model";
 import {
@@ -1776,7 +1777,7 @@ export class SynthesisPlanBlock extends MarkdownRenderChild {
     if (n.kind === "embed") {
       const ei = this.embeds.get(n.id);
       if (ei?.file) m.addItem((i) => i.setTitle("Open file").setIcon("file").onClick(() => { void this.plugin.app.workspace.getLeaf("tab").openFile(ei.file!); }));
-      if (ei?.type === "chem" && ei.doc && ei.file && ei.file.extension.toLowerCase() !== "cdx") {
+      if (ei?.type === "chem" && ei.doc && ei.file && !readOnlyReason(ei.file.extension) && !/^sdf?$/i.test(ei.file.extension)) { // .sdf: its data fields are kept only in its own view
         const f = ei.file;
         m.addItem((i) => i.setTitle("Edit structure file").setIcon("pencil").onClick(() => this.plugin.openEditor(ei.doc!, async (r) => {
           const fmt = formatForExtension(f.extension);

@@ -2,6 +2,7 @@
 import { Notice, TFile, ItemView, setIcon, requestUrl } from 'obsidian';
 import type ChemEditPlugin from '../main';
 import { extractDataFromSvg } from '../svgmeta';
+import { textForFile } from '../chemfiles';
 import { fileStamp } from "../dates";
 import { excalidrawOf, excalidrawFileOf, iupacOf, type ExElement } from "./types";
 
@@ -77,9 +78,10 @@ async function handleAction(plugin: ChemEditPlugin, view: ItemView, actionType: 
             let smi = textVal;
             if (!/^[A-Za-z0-9@+\-[\]()\\/=#%]+$/.test(textVal) || !/[CNOcno]/.test(textVal)) {
                 try {
+                    if (!plugin.settings.nameLookup) throw new Error('off');
                     const opsin = await requestUrl(`https://opsin.ch.cam.ac.uk/opsin/${encodeURIComponent(textVal)}.smi`);
                     if (opsin.status === 200) smi = opsin.text.trim();
-                } catch { /* offline */ }
+                } catch { /* offline, or online look-ups are switched off */ }
             }
             initialData = smi;
         } 
@@ -122,9 +124,10 @@ async function handleAction(plugin: ChemEditPlugin, view: ItemView, actionType: 
         const props = plugin.properties(smilesData);
         let iupac = "";
         try {
+            if (!plugin.settings.nameLookup) throw new Error('off');
             const res = await requestUrl(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smilesData)}/property/IUPACName/JSON`);
             if (res.status === 200) iupac = iupacOf(res.json);
-        } catch { /* offline */ }
+        } catch { /* offline, or online look-ups are switched off */ }
 
         if (props && props.mw > 0 && elementToUpdate) {
             ea.clear();
@@ -136,6 +139,12 @@ async function handleAction(plugin: ChemEditPlugin, view: ItemView, actionType: 
     }
 
     if (actionType === 'draw') {
+        // a structure file is saved as what it is; an SVG written into it would destroy it
+        if (tfile && tfile.extension.toLowerCase() !== 'svg') {
+            const file = tfile;
+            plugin.openEditor(initialData, async (r) => { await plugin.app.vault.modify(file, textForFile(r.doc, file.extension)); new Notice("Structure updated"); }, { title: `Edit ${file.name}` });
+            return;
+        }
         plugin.api.ketcher.openEditor(initialData, "svg", async (newData: string, isFile: boolean) => {
             if (isFile) { new Notice("Cannot 'Save as file' from Canvas mode."); return; }
 

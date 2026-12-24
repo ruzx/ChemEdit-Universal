@@ -31,6 +31,11 @@ display:flex;flex-direction:column;height:100%;min-height:360px;background:var(-
 .ce-an-copy{margin-top:10px;width:100%;border-color:var(--ce-border)}
 .ce-an-empty{color:var(--ce-muted)}
 .ce-status{display:flex;gap:14px;align-items:center;padding:3px 10px;border-top:1px solid var(--ce-border);background:var(--ce-panel);color:var(--ce-muted);font-size:12px;white-space:nowrap;overflow:hidden;min-height:24px;flex:none}
+.ce-status .ce-check{flex:none;border:1px solid var(--ce-border);border-radius:9px;background:none;box-shadow:none;color:var(--ce-muted);font:inherit;font-size:11.5px;height:18px;line-height:16px;padding:0 8px;margin:0}
+.ce-status .ce-check:not(:disabled){cursor:pointer;font-weight:600}
+.ce-status .ce-check:not(:disabled):hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.ce-status .ce-check-note{color:#a35c00;border-color:currentColor}.ce-status .ce-check-err{color:#c62a2f;border-color:currentColor}
+[data-theme=dark] .ce-status .ce-check-note,.theme-dark .ce-status .ce-check-note{color:#f0b45a}[data-theme=dark] .ce-status .ce-check-err,.theme-dark .ce-status .ce-check-err{color:#ff8f8f}
 .ce-status b{color:var(--ce-ink);font-weight:600}
 .ce-status .ce-smiles{overflow:hidden;text-overflow:ellipsis;cursor:copy;font-family:var(--font-monospace);flex:1;min-width:0}
 .ce-pop{position:absolute;z-index:50;background:var(--ce-bg);border:1px solid var(--ce-border);border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.18);padding:6px}
@@ -1208,6 +1213,29 @@ td.is-heat:not(.ce-lab-num){font-weight:700}
 .ce-lab-propsout:not(:empty){margin-top:10px;padding-top:8px;border-top:1px dashed var(--background-modifier-border)}
 .ce-lab-smiles{font-family:var(--font-monospace);word-break:break-all}
 
+/* 1.2.0: .cdx files, Office drawings, drawing check, units, problem report */
+.ce-cdx-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px}
+.ce-cdx-body{overflow:auto;text-align:center}
+.ce-cdx-body svg{max-width:100%;height:auto}
+.ce-office-modal{width:min(860px,92vw)}
+.ce-office-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:10px;margin:12px 0}
+.ce-office-grid .ce-office-item{display:flex;flex-direction:column;justify-content:space-between;gap:8px;height:200px;padding:10px;overflow:hidden;white-space:normal;color:var(--text-normal)}
+.ce-office-fig{flex:1;min-height:0;width:100%}
+.ce-office-fig svg{max-width:100%;max-height:150px;height:auto}
+.ce-check-name{font-weight:var(--font-semibold,600);margin-top:10px;overflow-wrap:anywhere}
+.ce-check-name.is-link{cursor:pointer;color:var(--text-accent)}
+.ce-check-list{margin:4px 0 0}
+.ce-check-list li.is-error{color:var(--text-error)}
+.ce-units{width:100%;font-variant-numeric:tabular-nums}
+.ce-units td{padding:4px 10px}
+.ce-units .ce-units-in{font-family:var(--font-monospace);font-size:var(--font-ui-small)}
+.ce-units .ce-units-note{color:var(--text-muted);font-size:var(--font-ui-small)}
+.ce-units .ce-units-out{font-weight:var(--font-semibold,600)}
+.ce-units .ce-units-err{color:var(--text-error)}
+.ce-units-rel{color:var(--text-muted);font-weight:var(--font-normal,400)}
+.ce-fb-text{width:100%;min-height:130px;resize:vertical;margin:6px 0 10px}
+.ce-fb-info{font-size:var(--font-ui-smaller);white-space:pre-wrap;background:var(--background-secondary);border-radius:var(--radius-m);padding:8px 10px;max-height:180px;overflow:auto;margin:6px 0 10px}
+
 /* Attachments (spectra, tables, PDFs, images) and the image annotator */
 .ce-att{border:1px solid var(--background-modifier-border,var(--line,#ddd));border-radius:10px;margin:8px 0;overflow:hidden;background:var(--background-primary,var(--surface,#fff))}
 .ce-att-head{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--background-modifier-border,var(--line,#ddd));background:var(--background-secondary,var(--surface-2,#f6f6f8));font-size:13px}
@@ -1253,4 +1281,4 @@ td.is-heat:not(.ce-lab-num){font-weight:700}
 .ce-att.has-width{max-width:100%}
 .ce-att-band.is-on{display:block}
 
-.ce-css-probe{--ce-css-id:"6bfafe73ca"}
+.ce-css-probe{--ce-css-id:"be6fd3e282"}

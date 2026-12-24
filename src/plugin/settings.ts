@@ -1,4 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
+import { JOURNAL_STYLES, setJournalStyle } from "../chem/journals";
+import { openFeedback } from "./feedback";
 import { moveExperimentsToFolders } from "./eln";
 import { fileInbox, askConfirm } from "./attachments";
 import type ChemEditPlugin from "./main";
@@ -24,6 +26,8 @@ export interface ChemEditSettings {
   enableCanvasBridge: boolean;
   enableExcalidrawBridge: boolean;
   enableFileView: boolean;
+  /** drawing style for structures without their own ChemDraw style */
+  journalStyle: string;
   /** structure files opened in a tab: "auto" saves every edit, "notChemDraw" asks for .cdxml/.cdx, "manual" asks for all */
   fileSave: "auto" | "notChemDraw" | "manual";
   /** settings migration marker: 2 = ChemDraw files no longer autosave by default */
@@ -65,6 +69,7 @@ export const DEFAULT_SETTINGS: ChemEditSettings = {
   enableCanvasBridge: true,
   enableExcalidrawBridge: true,
   enableFileView: true,
+  journalStyle: "acs1996",
   fileSave: "notChemDraw",
   fileSaveRev: 2,
   abbreviateInNotes: false,
@@ -96,7 +101,12 @@ export class ChemEditSettingTab extends PluginSettingTab {
 
     new Setting(el).setName("Insert new structures as").setDesc("SMILES is portable and readable; 'ChemEdit drawing' keeps your exact layout, arrows and text; SVG saves an image file with editable data inside.")
       .addDropdown((d) => d.addOptions({ smiles: "SMILES code block", chemedit: "ChemEdit drawing block (exact layout)", mol: "Molfile code block", svg: "SVG image file" }).setValue(s.newBlockFormat).onChange(async (v) => { s.newBlockFormat = v as BlockFormat; await save(); }));
-    new Setting(el).setName("Bond length (px)").setDesc("Drawing scale in notes (ACS 1996 proportions).")
+    new Setting(el).setName("Drawing style").setDesc("Line widths, wedges, hash and double-bond spacing of the journal style sheets. Used in notes, exports and CDXML for structures that do not come from a ChemDraw file; ChemDraw files keep their own style.")
+      .addDropdown((d) => {
+        for (const [id, j] of Object.entries(JOURNAL_STYLES)) d.addOption(id, j.label);
+        d.setValue(s.journalStyle).onChange(async (v) => { s.journalStyle = v; setJournalStyle(v); await save(); });
+      });
+    new Setting(el).setName("Bond length (px)").setDesc("Drawing scale in notes (proportions follow the drawing style).")
       .addSlider((sl) => sl.setLimits(12, 40, 1).setValue(s.bondLength).onChange(async (v) => { s.bondLength = v; await save(); }));
     new Setting(el).setName("Colour heteroatoms").addToggle((t) => t.setValue(s.colorAtoms).onChange(async (v) => { s.colorAtoms = v; await save(); }));
     new Setting(el).setName("Abbreviate common groups in notes").setDesc("Display OAc, CO₂Me, Boc, TBS, NO₂, CF₃… as labels (the stored structure is unchanged).")
@@ -114,7 +124,7 @@ export class ChemEditSettingTab extends PluginSettingTab {
       .addDropdown((d) => d.addOptions({ black: "Black", currentColor: "Theme (currentColor)" }).setValue(s.svgInk).onChange(async (v) => { s.svgInk = v === "black" ? "black" : "currentColor"; await save(); }));
     new Setting(el).setName("PNG export resolution").setDesc("Copy image / Save as PNG from the editor and spectra. 4× ≈ 300 dpi at journal size; 8× for posters.")
       .addDropdown((d) => d.addOptions({ "2": "2× (screen)", "4": "4× (≈300 dpi, default)", "6": "6× (≈450 dpi)", "8": "8× (≈600 dpi, posters)" }).setValue(String(s.pngScale ?? 4)).onChange(async (v) => { s.pngScale = +v; await save(); }));
-    new Setting(el).setName("Online name lookup").setDesc("Resolve names (e.g. 'aspirin') via OPSIN / PubChem when typed into the editor's import box.")
+    new Setting(el).setName("Online name lookup").setDesc("Resolve names (e.g. 'aspirin') via OPSIN / PubChem when typed into the editor's import box, and look up names for the Canvas and Excalidraw toolbars (Properties there sends the structure to PubChem to get its IUPAC name). Off: nothing is looked up.")
       .addToggle((t) => t.setValue(s.nameLookup).onChange(async (v) => { s.nameLookup = v; await save(); }));
     new Setting(el).setName("ELN").setHeading();
     new Setting(el).setName("Experiments folder").addText((t) => t.setValue(s.elnFolder).onChange(async (v) => { s.elnFolder = v.replace(/\/$/, ""); await save(); }));
@@ -158,6 +168,9 @@ export class ChemEditSettingTab extends PluginSettingTab {
     for (const [id, label, def] of [["compounds", "Compounds folder", "Library"], ["inventory", "Inventory folder", "Inventory"], ["orders", "Orders folder", "Orders"], ["equipment", "Equipment folder", "Equipment"], ["protocols", "Protocols folder", "Protocols"], ["analytics", "Characterisation folder", "Characterization"]] as const)
       new Setting(el).setName(label).setDesc("Notes here (or with the matching tag) appear in the Lab workspace.").addText((t) => t.setPlaceholder(def).setValue(s.labFolders[id] ?? "").onChange(async (v) => { if (v.trim()) s.labFolders[id] = v.trim().replace(/\/$/, ""); else delete s.labFolders[id]; await save(); }));
     new Setting(el).setName("Tracked analyses").setDesc("Front-matter keys shown as columns on the Analytics page.").addText((t) => t.setValue(s.charMetrics).onChange(async (v) => { s.charMetrics = v; await save(); }));
+    new Setting(el).setName("Feedback").setHeading();
+    new Setting(el).setName("Report a problem or suggestion").setDesc("Prepares a GitHub issue, or text to copy. Nothing is sent until you send it yourself.")
+      .addButton((b) => b.setButtonText("Report…").onClick(() => openFeedback(this.plugin)));
     new Setting(el).setName("Integrations (restart Obsidian to apply)").setHeading();
     new Setting(el).setName("Canvas toolbar").addToggle((t) => t.setValue(s.enableCanvasBridge).onChange(async (v) => { s.enableCanvasBridge = v; await save(); }));
     new Setting(el).setName("Excalidraw toolbar").addToggle((t) => t.setValue(s.enableExcalidrawBridge).onChange(async (v) => { s.enableExcalidrawBridge = v; await save(); }));

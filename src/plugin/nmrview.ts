@@ -13,6 +13,9 @@ import { blockOptions, writeBlockOptions, insertAfterBlock } from "./blockopts";
 import { setSvg, serializeEl } from "../render/dom";
 
 const KEYS = ["smiles", "mol", "nucleus", "mhz", "solvent", "range", "name", "title"];
+
+/** UI state per block (tab, zoom, atom numbers), kept across Obsidian's re-render after a setting is saved. */
+const VIEW_STATE = new Map<string, { tab: Nucleus; range?: [number, number]; showNums: boolean }>();
 const MHZ = [300, 400, 500, 600];
 
 /** Structure source → doc (SMILES, reaction SMILES → product side, molfile). */
@@ -55,13 +58,24 @@ export class NmrBlock extends MarkdownRenderChild {
     this.name = opts.name ?? opts.title ?? "";
     const r = /^\s*(-?[\d.]+)\s*[-–:]\s*(-?[\d.]+)\s*$/.exec(opts.range ?? "");
     if (r) this.range = [Math.min(+r[1], +r[2]), Math.max(+r[1], +r[2])];
+    const st = VIEW_STATE.get(this.stateKey(struct));
+    if (st) { if (this.both) this.tab = st.tab; this.range = st.range ?? this.range; this.showNums = st.showNums; }
+    this.key = this.stateKey(struct);
     this.draw(root);
+  }
+
+  private key = "";
+  private stateKey(struct: string) { return `${this.ctx.sourcePath}::${struct.trim()}`; }
+  private remember() {
+    if (VIEW_STATE.size > 200) VIEW_STATE.delete(VIEW_STATE.keys().next().value as string);
+    VIEW_STATE.set(this.key, { tab: this.tab, range: this.range, showNums: this.showNums });
   }
 
   private sigs(): PredSignal[] { return this.tab === "13C" ? this.pred.c : this.pred.h; }
   private text(n: Nucleus = this.tab) { return acsText(n === "13C" ? this.pred.c : this.pred.h, n, this.mhz, this.solvent); }
 
   private draw(root: HTMLElement) {
+    this.remember();
     root.empty();
     // header
     const head = root.createDiv({ cls: "ce-nmr-head" });

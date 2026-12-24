@@ -31,7 +31,7 @@ declare module "obsidian" {
   export interface EditorPosition { line: number; ch: number }
   export class Editor {
     getCursor(which?: string): EditorPosition; getLine(n: number): string; lineCount(): number; getValue(): string;
-    replaceSelection(s: string): void; replaceRange(s: string, from: EditorPosition, to?: EditorPosition): void;
+    focus(): void; replaceSelection(s: string): void; replaceRange(s: string, from: EditorPosition, to?: EditorPosition): void;
     getSelection(): string; setCursor(p: EditorPosition | number, ch?: number): void; getRange(a: EditorPosition, b: EditorPosition): string;
   }
   export interface ViewStateResult { history: boolean }

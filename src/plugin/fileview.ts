@@ -6,6 +6,8 @@ import { parseAny, docToMolfile, docToNative, docToSmiles, formatForExtension, s
 import { setSvg } from "../render/dom";
 import { errMsg } from "../chem/util";
 import { readClip } from "./clipboard";
+import { DraftKeeper } from "./drafts";
+import { logError } from "./feedback";
 
 export const CHEM_VIEW_TYPE = "chemedit-file-view";
 
@@ -17,6 +19,7 @@ export class ChemFileView extends TextFileView {
   private ceDirty = false;
   private ceSaving = false;
   private ceSaveAction: HTMLElement | null = null;
+  private draft: DraftKeeper | null = null;
 
   constructor(leaf: WorkspaceLeaf, private plugin: ChemEditPlugin) { super(leaf); }
 
@@ -39,6 +42,7 @@ export class ChemFileView extends TextFileView {
     this.ceSaving = true;
     try { this.data = this.getViewData(); await this.save(); } finally { this.ceSaving = false; }
     this.setDirty(false);
+    this.draft?.saved();
   }
   /** True when this view has unsaved edits. */
   get hasUnsaved() { return this.ceDirty; }
@@ -79,16 +83,23 @@ export class ChemFileView extends TextFileView {
         readClipboard: async (e) => (await readClip(e)).doc ?? null,
         resolveName: this.plugin.settings.nameLookup ? (n) => this.plugin.resolveName(n) : undefined,
         saveFile: (n, d) => { void this.plugin.saveExport(n, d); },
-        onChange: () => { if (this.loading) return; if (this.ceManual) this.setDirty(true); else save(); },
+        onChange: () => { if (this.loading) return; if (this.ceManual) { this.setDirty(true); this.keepDraft(); } else save(); },
       });
     }
     try {
       if (data.trim()) this.editor.setDoc(parseAny(data, formatForExtension(this.ext)), false);
       this.setDirty(false);
     } catch (e) {
+      logError("could not read a structure file", e);
       this.editor.toast("Could not read file: " + errMsg(e));
     }
     this.loading = false;
+  }
+
+  /** autosave is off for this file: keep a copy of the unsaved drawing */
+  private keepDraft() {
+    const ed = this.editor, name = this.file?.name ?? "Drawing";
+    if (ed) (this.draft ??= new DraftKeeper(this.app, () => name)).touch(() => ed.getDoc());
   }
 
   private renderSdf(data: string) {
@@ -121,7 +132,11 @@ export class ChemFileView extends TextFileView {
   clear(): void { this.records = null; this.editor?.setDoc("", false); }
 
   async onUnloadFile(file: TFile) {
-    if (this.ceDirty) new Notice(`${file.basename}: unsaved changes were not saved (autosave is off for this file).`, 8000);
+    if (this.ceDirty) {
+      const kept = !!this.draft?.closed();
+      new Notice(`${file.basename}: your changes were not saved in the file (autosave is off for it).${kept ? " To get them back, run “Recover an unsaved drawing”." : ""}`, 8000);
+    }
+    this.draft = null;
     this.setDirty(false);
     await super.onUnloadFile(file);
   }

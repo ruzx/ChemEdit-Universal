@@ -5,6 +5,8 @@ import type { ChemDoc } from "../chem/model";
 import { isEmpty } from "../chem/model";
 import { errMsg } from "../chem/util";
 import { readClip } from "./clipboard";
+import { DraftKeeper } from "./drafts";
+import { logError } from "./feedback";
 
 export interface EditorResult {
   doc: ChemDoc;
@@ -26,6 +28,7 @@ export interface EditorModalOptions {
 
 export class ChemEditorModal extends Modal {
   editor: ChemEditor | null = null;
+  private draft = new DraftKeeper(this.app, () => this.o.title ?? "Drawing");
 
   constructor(app: App, private initial: string | ChemDoc | null, private onSave: (r: EditorResult) => void | Promise<void>, private o: EditorModalOptions = {}) {
     super(app);
@@ -64,6 +67,7 @@ export class ChemEditorModal extends Modal {
       resolveName: this.o.resolveName,
       saveFile: this.o.saveFile,
       onSubmit: () => { void this.doSave(); },
+      onChange: () => { const ed = this.editor; if (ed) this.draft.touch(() => ed.getDoc()); },
     });
     // Esc: let the editor consume it first (deselect / close popovers)
     this.modalEl.addEventListener("keydown", (e) => {
@@ -72,15 +76,24 @@ export class ChemEditorModal extends Modal {
     this.scope.register([], "Escape", () => { if (this.editor?.handleEscape()) return false; this.close(); return false; });
   }
 
+  private saving = false;
   private async doSave() {
     if (!this.editor) return;
     if (this.editor.isEmpty()) { new Notice("Nothing drawn yet."); return; }
     const r = this.result();
+    this.saving = true;
     this.close();
-    try { await this.onSave(r); } catch (e) { new Notice("ChemEdit: could not save – " + errMsg(e)); }
+    try { await this.onSave(r); this.draft.saved(); }
+    catch (e) {
+      logError("could not save a drawing", e);
+      const kept = this.draft.closed();
+      new Notice("ChemEdit: could not save – " + errMsg(e) + (kept ? ". The drawing is kept: run the command “Recover an unsaved drawing”." : ""), kept ? 12000 : undefined);
+    }
   }
 
   onClose() {
+    // the copy is written while the editor still holds the drawing; a cancelled one can be recovered
+    if (this.saving) this.draft.flush(); else if (this.draft.closed()) new Notice("Closed without saving. To get the drawing back, run “Recover an unsaved drawing”.");
     this.editor?.destroy();
     this.editor = null;
     this.contentEl.empty();

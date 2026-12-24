@@ -7,12 +7,13 @@ import { parseAny, serialize } from "../chem/index";
 import { mergeDoc } from "../chem/planexport";
 import { BLOCK_LANGS } from "./render";
 import { parseElnYaml, schemeDoc } from "./eln";
+import { readDrawing } from "./chemfiles";
 
-const STRUCT_EXT = /\.(mol|sdf|cdxml|ket|cml|xyz|mol2|smi|chemedit)$/i;
-export interface NoteStructure { caption: string; doc: ChemDoc }
+const STRUCT_EXT = /\.(mol|sdf|rxn|cdxml|cdx|ket|cml|xyz|mol2|smi|chemedit)$/i;
+export interface NoteStructure { caption: string; doc: ChemDoc; /** 0-based line in the note */ line: number }
 
 /** Structures in note order, captioned by the nearest heading (or the block's `name:` / file name). */
-export async function collectNoteStructures(app: App, file: TFile): Promise<NoteStructure[]> {
+export async function collectNoteStructures(app: App, file: TFile, onError?: (caption: string, line: number, e: unknown) => void): Promise<NoteStructure[]> {
   const txt = await app.vault.cachedRead(file);
   const L = txt.split("\n");
   const out: NoteStructure[] = [];
@@ -30,12 +31,12 @@ export async function collectNoteStructures(app: App, file: TFile): Promise<Note
         if (BLOCK_LANGS[lang]) {
           const name = /^\s*name:\s*(.+)$/m.exec(body)?.[1]?.trim();
           const src = body.replace(/^\s*(name|width|height|caption):.*$/gm, "").trim();
-          if (src) out.push({ caption: name ?? heading, doc: parseAny(src, BLOCK_LANGS[lang] === "smiles" ? "smiles" : "auto") });
+          if (src) out.push({ caption: name ?? heading, doc: parseAny(src, BLOCK_LANGS[lang] === "smiles" ? "smiles" : "auto"), line: i });
         } else if (lang === "eln") {
           const d = parseElnYaml(body); const sch = schemeDoc(d);
-          if (sch) out.push({ caption: [d.code, d.title].filter(Boolean).join(" · ") || heading, doc: sch });
+          if (sch) out.push({ caption: [d.code, d.title].filter(Boolean).join(" · ") || heading, doc: sch, line: i });
         }
-      } catch { /* skip unreadable block */ }
+      } catch (e) { onError?.(heading || `${lang} block`, i, e); }
       i = end;
       continue;
     }
@@ -43,7 +44,7 @@ export async function collectNoteStructures(app: App, file: TFile): Promise<Note
       if (!STRUCT_EXT.test(m[1])) continue;
       const tf = app.metadataCache.getFirstLinkpathDest(m[1], file.path);
       if (!tf) continue;
-      try { out.push({ caption: tf.basename, doc: parseAny(await app.vault.cachedRead(tf), "auto") }); } catch { /* skip */ }
+      try { out.push({ caption: tf.basename, doc: await readDrawing(app, tf), line: i }); } catch (e) { onError?.(tf.name, i, e); }
     }
   }
   return out.filter((s) => s.doc.atoms.length || s.doc.arrows.length);

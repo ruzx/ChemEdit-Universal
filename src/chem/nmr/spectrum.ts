@@ -118,7 +118,11 @@ export function spectrumSvg(sigs: PredSignal[], o: SpecOpts): string {
   // solvent
   if (o.solvent) for (const s of o.nucleus === "13C" ? o.solvent.c : o.solvent.h) if (s > lo && s < hi) {
     const x = X(s);
-    parts.push(`<line class="ce-nmr-solv" x1="${n1(x)}" y1="${y0}" x2="${n1(x)}" y2="${T + 30}"/><text class="ce-nmr-solvt" x="${n1(x)}" y="${T + 26}" text-anchor="middle">${o.solvent.label}</text>`);
+    // keep the solvent label clear of nearby signals: put it on the emptier side of the line
+    const near = sigs.map((g) => X(g.shift) - x).filter((d) => Math.abs(d) < 45);
+    const side = !near.length ? 0 : near.filter((d) => d < 0).length > near.filter((d) => d > 0).length ? 1 : -1;
+    const tx = side === 0 ? x : x + side * 4, anchor = side === 0 ? "middle" : side > 0 ? "start" : "end";
+    parts.push(`<line class="ce-nmr-solv" x1="${n1(x)}" y1="${y0}" x2="${n1(x)}" y2="${T + 30}"/><text class="ce-nmr-solvt" x="${n1(tx)}" y="${T + (side ? 40 : 26)}" text-anchor="${anchor}">${o.solvent.label}</text>`);
   }
   const plotH = y0 - T - 10;
   const peakTops: number[] = [];

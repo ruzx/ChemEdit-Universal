@@ -6,6 +6,7 @@ import { richRuns, Run } from "../chem/richtext";
 import { findRings, RingInfo } from "../chem/rings";
 import { reversedLabel } from "../chem/abbrev";
 import { renderKept } from "./kept";
+import { journalStyle } from "../chem/journals";
 
 export interface RenderOptions {
   bondLength?: number; // px per standard bond
@@ -36,8 +37,7 @@ const DEF: Required<Omit<RenderOptions, "metadata" | "maxWidth" | "maxHeight" | 
   scale: 1,
 };
 
-// ACS 1996: bond 14.4pt, line 0.6pt, bold 2pt, spacing 18%, hash 2.5pt, font 10pt, margin 1.6pt
-const R_LINE = 0.6 / 14.4, R_WEDGE = 2.0 / 14.4, R_SPACING = 0.18, R_HASH = 2.5 / 14.4, R_FONT = 10 / 14.4, R_MARGIN = 1.6 / 14.4;
+// Proportions for drawings without their own ChemDraw style come from chem/journals.ts (default ACS Document 1996).
 
 // rough Arial advance widths (em)
 const W: Record<string, number> = {
@@ -878,12 +878,16 @@ export function renderBody(doc: ChemDoc, opts: RenderOptions = {}): RenderResult
     pxPt, wedgeW: st.boldWidth * pxPt * 1.25, boldW: st.boldWidth * pxPt, hashStep: Math.max(st.hashSpacing * pxPt, 1.2),
     cd: true, labelFont: withFont(st.labelFont), captionFont: withFont(st.captionFont), captionSize: st.captionSize,
     g, ri, iso, boxes: new Map(), out: [], bg: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity,
-  } : {
-    o, bl, lw: R_LINE * bl * 1.25, fs: R_FONT * bl, sp: R_SPACING * bl, margin: R_MARGIN * bl,
-    pxPt, wedgeW: R_WEDGE * bl * 1.15, boldW: R_WEDGE * bl, hashStep: R_HASH * bl * 0.62,
+  } : (() => {
+    // default journal style (ACS 1996 unless the plugin setting picks another), as ratios of the bond length
+    const j = journalStyle(), r = (v: number) => (v / j.bondLength) * bl;
+    return {
+    o, bl, lw: r(j.lineWidth) * 1.25, fs: r(j.labelSize), sp: (j.bondSpacing / 100) * bl, margin: r(j.marginWidth),
+    pxPt, wedgeW: r(j.boldWidth) * 1.15, boldW: r(j.boldWidth), hashStep: r(j.hashSpacing) * 0.62,
     cd: false, labelFont: o.fontFamily, captionFont: o.fontFamily, captionSize: 10,
     g, ri, iso, boxes: new Map(), out: [], bg: [], minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity,
-  };
+    } as Ctx;
+  })();
   const labels: string[] = [];
   const saveOut = c.out;
   c.out = labels;
