@@ -104,7 +104,7 @@ export class SynthesisPlanBlock extends MarkdownRenderChild {
     if (st.lastH && !this.fs) this.containerEl.setCssStyles({ minHeight: st.lastH + "px" });
     // full screen: Ctrl/Cmd+V anywhere on the page pastes onto the map while editing
     if (this.fs) this.registerDomEvent(this.containerEl.ownerDocument, "paste", (e: ClipboardEvent) => {
-      const t = e.target instanceof HTMLElement ? e.target : null;
+      const t = (e.target as Node | null)?.instanceOf?.(HTMLElement) ? (e.target as HTMLElement) : null;
       if (!this.state().edit || t?.closest("input, textarea, [contenteditable='true'], .ce-sp-vp")) return;
       e.preventDefault();
       void this.pasteInto(e);
@@ -1455,7 +1455,7 @@ export class SynthesisPlanBlock extends MarkdownRenderChild {
         if (d.conditions) x.conditions = d.conditions; else delete x.conditions;
         const xp = x.products?.[0], dp = d.products?.[0];
         if (xp && dp) { if (dp.mass_isolated !== undefined) { xp.mass_isolated = dp.mass_isolated; delete xp.yield; delete xp.mmol_isolated; } else delete xp.mass_isolated; }
-      }).then((ok) => { new Notice(ok ? `${inf.code ?? file.basename} updated` : "Couldn't find the ```eln block"); if (ok) this.closePanel(); });
+      }, this.plugin.settings.elnLockCompleted !== false).then((ok) => { new Notice(ok ? `${inf.code ?? file.basename} updated` : "Not changed: no ```eln block, or the experiment is locked"); if (ok) this.closePanel(); });
     };
     this.panelButtons(p, n, inf, d);
   }

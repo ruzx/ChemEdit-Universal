@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared experiment · ChemEdit</title>
+<meta name="description" content="Shows an experiment that somebody shared from ChemEdit. The experiment is inside the link and is not sent to any server.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+main.wrap{max-width:1040px;padding-top:28px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+.bar label{margin-left:auto;font-size:14.5px;color:var(--muted)}
+.bar input{width:6.5em;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.scheme{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 14px;background:#fff;color:#1d2129;border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin:16px 0}
+.scheme img{max-width:min(300px,80vw);height:auto}
+.scheme .nm{padding:4px 10px;border:1px dashed #b8bdc6;border-radius:8px}
+.scheme .pl{font-size:24px;color:#667080}
+.arrow{min-width:130px;max-width:260px;text-align:center;font-size:13.5px;line-height:1.35}
+.arrow i{display:block;height:0;border-top:1.6px solid currentColor;position:relative;margin:5px 0}
+.arrow i:after{content:"";position:absolute;right:-1px;top:-6px;border-left:10px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-size:12.5px;color:var(--muted);text-align:left;font-weight:600}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td img{display:block;background:#fff;border-radius:6px;padding:2px;max-width:110px;height:auto}
+.sub{color:var(--muted);font-size:13px}
+.proc{white-space:pre-wrap}
+.msg{color:var(--accent)}
+[hidden]{display:none!important}
+@media print{.top,.bar,.foot{display:none}main.wrap{padding:0;max-width:none}body{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap top-in"><a class="logo" href="/chemedit-guide/">ChemEdit</a><nav><a href="/chemedit-guide/">Guide</a><a href="/chemedit/">Web app</a></nav></div></header>
+<main class="wrap" id="main">
+<h1 id="title">Shared experiment</h1>
+<p class="muted" id="meta"></p>
+<p class="msg" id="msg" role="alert" hidden></p>
+<div id="view" hidden>
+  <div class="bar">
+    <button class="btn" id="note">Copy for Obsidian</button><button class="btn" id="table">Copy table</button><button class="btn" id="print">Print or save as PDF</button><a class="btn" id="edit" href="/app.html">Edit</a>
+    <label id="scalebox">Scale, mmol <input id="scale" type="text" inputmode="decimal" autocomplete="off"></label>
+  </div>
+  <div class="scheme" id="scheme"></div>
+  <div class="tw"><table id="rows"></table></div>
+  <h2>Products</h2>
+  <div class="tw"><table id="products"></table></div>
+  <div id="procbox" hidden><h2>Procedure</h2><p class="proc" id="proc"></p><p class="sub" id="procnote" hidden>The text keeps the amounts of the original scale.</p></div>
+</div>
+<p class="sub">The experiment is inside the link itself. This page draws it on your device and sends nothing. Check the amounts before you use them.</p>
+<noscript><p class="msg">This page needs JavaScript to show the experiment.</p></noscript>
+</main>
+<script src="/assets/eln-viewer.js"></script>
+</body>
+</html>

@@ -2,9 +2,13 @@ import { parseAny, docToSmiles, docToMolfile, computeProperties, parseMolfile, i
 import { isotopeLabel } from "../src/chem/formats";
 import { renderSVG } from "../src/render/svg";
 import { parseCdxml } from "../src/chem/formats";
-import { calculateEln } from "../src/chem/eln";
+import { calculateEln, fmtMass } from "../src/chem/eln";
+import { parseQty, unitFor, editQty, showMass } from "../src/chem/qty";
+import { isCas, casFrom, findReagents, exactReagent, usedReagents, toCompound, looksLikeSmiles, splitVolume, COMMON_SOLVENTS, type Reagent } from "../src/chem/reagents";
+import { isLocked, setStatus, unlock, openRanges, allowed } from "../src/chem/elnlock";
 import { analyse } from "../src/chem/analysis";
 import { predictNmr, acsText, SOLVENTS, spectrumSvg } from "../src/chem/nmr/spectrum";
+import { contrastMap, detectLines, detectSpots } from "../src/tlc/image";
 import { parseCdx, mdlctToMolfile } from "../src/chem/cdx";
 import { parsePlan, layoutPlan, serializePlan, viewGraph, makeFilter, stepReactionSmiles, routeReactionSmiles, normStatus } from "../src/chem/plan";
 import { richRuns, plainOf } from "../src/chem/richtext";
@@ -28,6 +32,17 @@ import { issueUrl, reportTitle, scrubPaths } from "../src/chem/report";
 import { runCalc } from "../src/units/calc";
 import { convert } from "../src/units/units";
 import { parseJcampAll } from "../src/spec/parsers";
+import { calculateEln as calcE, greenMetrics } from "../src/chem/eln";
+import { draft, escapeText, fromLabBook, plain, resolve, unused, withRefs } from "../src/chem/procedure";
+import { buildSupportingInfo as si } from "../src/chem/si";
+import { readShared, shareLink, sharedNote } from "../src/chem/share";
+import { parseIdcode } from "../src/chem/idcode";
+import { readStock, repairCas, searchStock, stockDoc, stockReagents } from "../src/chem/stock";
+import { parseLabQuery } from "../src/chem/search";
+
+import { sha256, stampRequest, stampTime } from "../src/chem/timestamp";
+import { findReagents as findR } from "../src/chem/reagents";
+import { formatCode, lastNumber, matchExperiment as matchE } from "../src/attach/inbox";
 import { parseNmredata, isNmredata } from "../src/spec/mnova";
 
 /** a small CDX file, built in the CDX test and used again in the Office test */
@@ -290,6 +305,20 @@ for (const [fmt, w] of [["rxn", writeRxn], ["cdxml", writeCdxml], ["ket", writeK
 }
 
 
+// TLC: a made-up plate; a strong spot must not get a ring of further "spots" around it
+{
+  const w = 300, h = 680, data = new Uint8ClampedArray(w * h * 4), want: number[][] = [[75, 220, 18, 110], [150, 220, 17, 120], [150, 390, 14, 150], [225, 222, 9, 165], [225, 392, 24, 50]];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = (y * w + x) * 4, light = 0.92 + (0.08 * y) / h; let c = [226, 238, 222];
+    for (const [sx, sy, r, v] of want) { const q = Math.hypot(x - sx, (y - sy) / 0.8), f = Math.max(0, Math.min(1, (r + 3 - q) / 6)); c = c.map((o, i) => o * (1 - f) + (v + (i === 2 ? 30 : 0)) * f); }
+    if (Math.abs(y - 610) < 2 || Math.abs(y - 60) < 2) c = [120, 125, 120];
+    for (let i = 0; i < 3; i++) data[k + i] = c[i] * light;
+    data[k + 3] = 255;
+  }
+  const plate = { width: w, height: h, data }, cm = contrastMap(plate), L = detectLines(plate, cm);
+  eq("tlc lines", [Math.round(L.baseline! * h), Math.round(L.front! * h)], [610, 60]);
+  eq("tlc spots", detectSpots(plate, 0.5, cm, L).map((s) => [Math.round(s.x / 5) * 5, Math.round(s.y / 10) * 10]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), want.map(([x, y]) => [x, Math.round(y / 10) * 10]));
+}
 // binary CDX (built from the documented layout) → structure, arrow, text
 {
   const bytes: number[] = [];
@@ -749,7 +778,132 @@ async function officeTests() {
   eq("office: nothing inside", await show(makeZip({ "word/document.xml": "<w/>" })), []);
 }
 
-void officeTests().catch((e) => { fails++; console.log("FAIL office", e); }).then(() => {
+// ---- ELN amounts, reagent search, CAS, locking (GitHub issue 6)
+{
+  eq("qty g", parseQty("2.5 g", "mass"), 2500);
+  eq("qty comma", parseQty("0,25", "volume"), 0.25);
+  eq("qty shown unit", parseQty("3", "mass", "g"), 3000);
+  eq("qty kg", parseQty("1.2kg", "mass"), 1200000);
+  eq("qty micro", [parseQty("250 µL", "volume"), parseQty("250 uL", "volume"), parseQty("250 μl", "volume")], [0.25, 0.25, 0.25]);
+  eq("qty refuses", [parseQty("1,250.5", "mass"), parseQty("5 mL", "mass"), parseQty("abc", "mass"), parseQty("", "mass"), parseQty("-5", "mass")], [null, null, null, null, null]);
+  eq("qty unit", [unitFor(2500, "mass"), unitFor(50, "mass"), unitFor(2e6, "mass"), unitFor(50, "mass", "g"), unitFor(null, "mass"), unitFor(0.25, "volume")], ["g", "mg", "kg", "g", "mg", "µL"]);
+  eq("qty edit", [editQty(2500, "mass", "g"), editQty(0.25, "volume", "µL"), editQty(null, "mass", "mg")], ["2.5 g", "250 µL", ""]);
+  eq("mass fixed unit", [showMass(50, "g"), showMass(1.5, "kg"), showMass(2500, "mg")], ["0.05 g", "0.0000015 kg", "2500.0 mg"]);
+  // the unit in the table and the unit a new number gets must be the same one
+  for (const mg of [0.05, 0.5, 5, 50, 999.9, 1000, 12345, 2.5e6]) eq("unit agrees " + mg, fmtMass(mg).split(" ")[1], unitFor(mg, "mass"));
+
+  eq("cas ok", [isCas("64-17-5"), isCas("7732-18-5"), isCas("109-99-9"), isCas("64-17-6"), isCas("2024-01-1")], [true, true, true, false, false]);
+  eq("cas from", casFrom(["ethanol", "64-17-6", "64-17-5"]), "64-17-5");
+  const list: Reagent[] = [
+    { name: "Benzaldehyde", src: "Inventory", smiles: "O=Cc1ccccc1", cas: "100-52-7", lot: "A1" }, { name: "Benzaldehyde", src: "Inventory", smiles: "O=Cc1ccccc1", cas: "100-52-7", lot: "B2" },
+    { name: "4-Bromobenzaldehyde", src: "Library", smiles: "O=Cc1ccc(Br)cc1" }, { name: "benzaldehyde", src: "Used before" }, { name: "n-BuLi", src: "Used before", molarity: 2.5 }, ...COMMON_SOLVENTS];
+  eq("find: both bottles first, used-before copy hidden", findReagents(list, "benzal").map((r) => r.lot ?? r.name), ["A1", "B2", "4-Bromobenzaldehyde"]);
+  eq("find: cas", findReagents(list, "100-52-7")[0].name, "Benzaldehyde");
+  eq("find: punctuation", findReagents(list, "nbuli")[0]?.name, "n-BuLi");
+  eq("find: solvents only for the solvent role", [findReagents(list, "thf").length, findReagents(list, "tetrahydrofuran", "solvent")[0].name, findReagents(list, "et2o", "solvent")[0].name], [0, "THF", "Et₂O"]);
+  eq("exact only", [exactReagent(list, "benzal"), exactReagent(list, "BENZALDEHYDE")?.lot], [null, "A1"]);
+  eq("to row", toCompound(list[0], "catalyst"), { name: "Benzaldehyde", smiles: "O=Cc1ccccc1", cas: "100-52-7", lot: "A1", eq: 1, role: "catalyst" });
+  const used = usedReagents([{ data: { reactants: [{ name: "n-BuLi", molarity: 2.5, lot: "x", purity: 90 }] } }, { data: { reactants: [{ name: "nBuLi", molarity: 1.6 }, { name: "" }] } }]);
+  eq("used before", used.map((u) => [u.name, u.molarity ?? null, u.lot ?? null, u.extra]), [["n-BuLi", null, null, "in 2 experiments"]]);
+  eq("names are not SMILES", ["NBS", "NCS", "DCC", "CO", "Pd2(dba)3", "PPh3", "K2CO3", "Cs2CO3", "64-17-5", "HOBt", "1,2-DCE", "BINOL", "CuI"].filter(looksLikeSmiles), []);
+  eq("SMILES", ["CC(=O)O", "c1ccccc1", "CCCCO", "[Na+].[Cl-]", "C#N"].filter(looksLikeSmiles).length, 5);
+  eq("solvent volume", [splitVolume("THF, 5 mL"), splitVolume("1,4-Dioxane 250 µL"), splitVolume("1,4-Dioxane")], [{ name: "THF", volume: "5 mL" }, { name: "1,4-Dioxane", volume: "250 µL" }, { name: "1,4-Dioxane", volume: "" }]);
+
+  const d: any = { status: "Running" };
+  setStatus(d, "Completed", "2026-01-01 10:00", false); eq("no lock when off", isLocked(d), false);
+  d.status = "Running"; setStatus(d, "Completed", "2026-01-01 10:00", true); eq("lock", isLocked(d), true);
+  unlock(d, "2026-01-02 09:00", "typo"); eq("unlock log", [isLocked(d), d.changes], [false, ["2026-01-01 10:00 locked", "2026-01-02 09:00 unlocked: typo"]]);
+  setStatus(d, "Completed", "x", true); eq("unlocked stays unlocked", isLocked(d), false);
+  const note = "---\nstatus: Completed\n---\n\n```eln\ncode: A\nlocked: true\n```\n\n## Experimental\nstep\n\n## Analytical Data\nnmr\n```\n## not a heading\n```\n\n## Conclusion\nend\n";
+  const R = openRanges(note)!; const can = (s: string) => { const i = note.indexOf(s); return allowed(R, i, i + s.length); };
+  eq("open ranges", ["status: C", "code: A", "locked", "step", "## Analytical", "nmr", "not a heading", "## Conclusion", "end"].map(can), [true, false, false, false, false, true, true, false, true]);
+  eq("end of note open", allowed(R, note.length, note.length), true);
+  eq("unlocked note", openRanges(note.replace("locked: true", "locked: false")), null);
+}
+
+// ---- procedure that follows the table
+{
+  const make = (): any => ({ temperature: "25", duration: "2h", atmosphere: "N2", reactants: [
+    { name: "4-nitrobenzaldehyde", smiles: "O=Cc1ccc(cc1)[N+](=O)[O-]", eq: 1, mass: 151.12, is_limiting: true },
+    { name: "n-BuLi", smiles: "[Li]CCCC", eq: 1.1, molarity: 2.5 }, { name: "Pd(PPh3)4", mw: 1155.6, eq: 0.05, role: "catalyst" }, { name: "THF", role: "solvent", volume: 5 }],
+    products: [{ name: "alcohol", smiles: "OCc1ccc(cc1)[N+](=O)[O-]", mass_isolated: 120 }] });
+  const show = (d: any, t: string = d.procedure) => plain(resolve(t, d, calcE(d)));
+  const d = make();
+  eq("procedure draft", show(d, draft(d, calcE(d))), "To a solution of 4-nitrobenzaldehyde (151 mg, 1.00 mmol, 1.0 equiv) in THF (5 mL) under N₂ were added n-BuLi (2.5 M, 0.440 mL, 1.10 mmol, 1.1 equiv) and Pd(PPh3)4 (57.8 mg, 0.0500 mmol, 5 mol %). The mixture was stirred at 25 °C for 2 h. The reaction gave alcohol (120 mg, 0.784 mmol, 78%).");
+  d.procedure = "{N-BULI|volume} of {n-BuLi|name} {{x} and {THF}, {temperature}";
+  eq("procedure parts", show(d), "0.440 mL of n-BuLi {x} and THF (5 mL), 25 °C");
+  d.reactants[0].mass = 302.24; eq("procedure follows the table", show(d).slice(0, 8), "0.880 mL");
+  withRefs(d, (x: any) => { x.reactants[1].name = "sec-BuLi"; }); eq("rename keeps the link", d.procedure, "{sec-BuLi|volume} of {sec-BuLi|name} {{x} and {THF}, {temperature}");
+  withRefs(d, (x: any) => { x.reactants.push({ name: "THF", role: "solvent", volume: 2 }); x.reactants.splice(3, 1); });
+  eq("removed row is not taken for its namesake", show(d).includes("[THF (removed): not in the table]"), true);
+  withRefs(d, (x: any) => { x.reactants.splice(1, 1); }); eq("removed row is said", show(d).startsWith("[sec-BuLi: not in the table]"), true);
+  eq("not mentioned", unused(resolve(d.procedure, d, calcE(d)), calcE(d)).map((t) => t.key), ["4-nitrobenzaldehyde", "Pd(PPh3)4", "THF", "alcohol"]);
+  const e: any = { reactants: [{ name: "A", smiles: "CCO", mass: 999.7 }], products: [{ name: "A" }] };
+  eq("gaps are shown", show(e, draft(e, calcE(e))), "A (1.00 g, 21.7 mmol, 1.0 equiv) was stirred at [temperature] for [time]. The reaction gave A ([mass], [yield]).");
+  eq("braces survive", show(e, escapeText("{A} {{b")), "{A} {{b");
+  const sv = (solvent: string) => draft({ solvent, reactants: [{ name: "A" }, { name: "water", role: "solvent" }] }, calcE({ reactants: [{ name: "A" }, { name: "water", role: "solvent" }] }));
+  eq("no solvent is lost", [sv("MeOH"), sv("Water"), sv("MeOH/water")].map((x) => x.includes("{solvent} and {water}")), [true, false, true]);
+  eq("empty table", draft({ reactants: [], products: [] }, calcE({ reactants: [], products: [] })), "");
+  eq("lab book", fromLabBook("A (1.0 g) and A (2 g) were mixed.", calcE(e), () => "A (1.0 g)"), "{A} and A (2 g) were mixed.");
+  const g = greenMetrics(calcE({ reactants: [{ name: "a", mw: 100, mmol: 1 }, { name: "THF", role: "solvent", volume: 5 }], products: [{ name: "p", mw: 100, mass_isolated: 50 }] }))!;
+  eq("green metrics", [g.pmi, g.eFactor, greenMetrics(calcE({ reactants: [{ name: "a", mw: 100, mmol: 1 }, { name: "b" }], products: [{ mw: 100, mass_isolated: 50 }] }))], [2, 1, null]);
+  const s = make(); s.procedure = "{4-nitrobenzaldehyde} was reduced. {alcohol} was obtained as a solid.";
+  const doc = si([{ code: "E1", data: s, body: "\n## Experimental\nnotes\n\n## Work-up\n1. Extracted twice\n" }]);
+  eq("SI uses the procedure", [doc.includes("1.0 equiv) was reduced. Extracted twice. alcohol (120 mg, 0.784 mmol, 78%) was obtained as a solid."), doc.includes("notes"), doc.includes("obtained as [ ]"), doc.includes("{alcohol")], [true, false, false, false]);
+}
+
+// ---- experiment codes
+{
+  eq("code like its neighbours", [formatCode(253, "RS", ["RS252", "RS9"]), formatCode(7, "EXP", ["EXP-006"]), formatCode(121, "EXP", ["EXP-120", "EXP-001"]), formatCode(1, "EXP", []), formatCode(3, "RS-", []), formatCode(253, "RS", ["RS 252 Suzuki"])],
+    ["RS253", "EXP-007", "EXP-121", "EXP-001", "RS-003", "RS 253"]);
+  eq("last number", [lastNumber(["RS252", "RS9", "Photos RS300", "XRS400"], "RS"), lastNumber([], "RS")], [252, 0]);
+  const E = [{ code: "RS253 Suzuki" }, { code: "RS25" }, { code: "RS2530" }, { code: "RS254b" }];
+  eq("code with a title", [matchE("RS253", "RS", E)?.code, matchE("rs-0025.jpg", "RS", E)?.code, matchE("RS254", "RS", E)?.code, matchE("RS253", "RS", [...E, { code: "RS253" }])?.code], ["RS253 Suzuki", "RS25", undefined, "RS253"]);
+}
+
+// ---- share link
+{
+  const d: any = { code: "RS1", title: 'A "β" test', temperature: "80 °C", procedure: "{A} was heated.", reactants: [{ name: "A", smiles: "F/C=C\\Cl", mass: 100, purity: 90 }, { name: "B", eq: 2, mw: 50, role: "reagent" }, { name: "THF", role: "solvent", volume: 5 }], products: [{ name: "P", smiles: "CCO", mass_isolated: 20 }] };
+  const a = calcE(d), b = readShared("https://x/#" + shareLink(d).split("#")[1]), c = calcE(b);
+  eq("share link keeps the amounts", [c.rows.map((r) => [r.role, r.mass?.toFixed(2), r.volume]), c.products[0].yieldPct?.toFixed(1)], [a.rows.map((r) => [r.role, r.mass?.toFixed(2), r.volume]), a.products[0].yieldPct?.toFixed(1)]);
+  eq("share link keeps the text", [b.code, b.title, b.temperature, b.reactants![0].smiles, b.procedure!.startsWith("A (") && b.procedure!.endsWith("was heated.")], ["RS1", 'A "β" test', "80 °C", "F/C=C\\Cl", true]);
+  eq("shared note", [sharedNote(b).includes('smiles: "F/C=C\\\\Cl"'), sharedNote(b).includes("RS1")], [true, false]);
+  const old = readShared("#eln=" + Buffer.from(JSON.stringify({ reactants: [{ id: "x", smiles: "CCO", name: "EtOH", mw: 46.07, eq: 1, mmol: 2, mass: 92.1 }, { id: "y", name: "B", mw: 100, eq: 1.5, mmol: 3, mass: 300 }], products: [{ smiles: "CC=O", name: "P", eq: 1, mass_isolated: 44, yield: "49.9" }] })).toString("base64"));
+  eq("link of ChemEdit 1.x", calcE(old).rows.map((r) => r.mmol), [2, 3]);
+  let m = ""; try { readShared("#eln=abc"); } catch (e) { m = (e as Error).message.slice(0, 25); } eq("cut link", m, "This link is not complete");
+}
+
+// ---- DataWarrior structures (codes written by OpenChemLib)
+for (const [smi, code, xy] of [
+  ["C[C@H](N)C(=O)O", "gGX`BDdwMUM@@", "!B?g~H?[_}?g~w@`"], ["C[C@@H](N)C(=O)O", "gGX`BDdwMUL`@", "!B?g~H?[_}?g~w@`"],
+  ["F/C=C/Cl", "gC`DADZPRVXRP", "!B_vq?Dw}l"], ["F/C=C\\Cl", "gC`DADZPRVXRH", "!Bm?rw?_y?"],
+  ["c1ccc2[nH]ccc2c1", "diV@@@RfU|kahDB@@", "!B?`@_YQ|ZaEQSFIg@f\\BDU@"], ["[Na+].[O-]C(=O)c1ccccc1", "dedDaHpM@IsdEnUFV`@@@", "!BVUgUXCPx_yYKQ}U`_yY?emU`"],
+  ["[2H]C(Cl)(Cl)Cl", "gJPBADJHtPXAIjj@XaP@", "!B?g?~_xc}m?t"],
+]) {
+  const want = docToSmiles(parseAny(smi, "smiles"));
+  eq(`idcode ${smi}`, [docToSmiles(parseIdcode(code)), docToSmiles(parseIdcode(code, xy))], [want, want]);
+}
+
+async function listTests(): Promise<void> {
+  const buf = (t: string) => new TextEncoder().encode(t).buffer as ArrayBuffer;
+  eq("CAS that Excel took for a date", [repairCas("7440-05-03"), repairCas("121-44-8")], ["7440-05-3", "121-44-8"]);
+  const csv = await readStock("lab.csv", buf('Name,CAS,SMILES,Amount,Location\n"Benzoic acid, dry",65-85-0,OC(=O)c1ccccc1,100 g,A1\nEthanol,64-17-5,CCO,1 L,B2\nPhenylboronic acid,98-80-6,OB(O)c1ccccc1,5 g,A1\nMystery,,,1 g,B2\n'));
+  eq("csv rows", [csv.rows.length, csv.structures, csv.rows[0].name, csv.rows[0].cas], [4, 3, "Benzoic acid, dry", "65-85-0"]);
+  const find = async (smi: string, place?: string) => { const q = parseLabQuery("", parseAny(smi, "smiles")); return (await searchStock(csv, q, "substructure", { place }))!.rows.map((r) => r.name); };
+  eq("substructure search in a list", [(await find("c1ccccc1")).sort(), await find("OB(O)c1ccccc1")], [["Benzoic acid, dry", "Phenylboronic acid"], ["Phenylboronic acid"]]);
+  eq("inventory suggestions", findR(stockReagents(csv), "64-17-5").map((r) => r.name), ["Ethanol"]);
+  const dwar = await readStock("x.dwar", buf('<datawarrior-fileinfo>\n<version="3.2">\n<rowcount="1">\n</datawarrior-fileinfo>\n<column properties>\n<columnName="Structure">\n<columnProperty="specialType\tidcode">\n</column properties>\nStructure\tName\nggX`BDdwMUM@@\tnot a code\ngGX`BDdwMUM@@\talanine<NL>L\n<datawarrior properties>\n</datawarrior properties>\n'));
+  eq("dwar", [dwar.rows.length, docToSmiles(stockDoc(dwar.rows[1])!)], [2, docToSmiles(parseAny("C[C@H](N)C(=O)O", "smiles"))]);
+  const h = await sha256("abc"); eq("SHA-256", h, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  const rq = stampRequest(h, new Uint8Array(8)); eq("time stamp request", [rq.length, rq[1], Array.from(rq.slice(24, 56), (x) => x.toString(16).padStart(2, "0")).join("")], [69, 67, h]);
+  const hash = Array.from(rq.slice(24, 56)), time = [...new TextEncoder().encode("20261228214500Z")];
+  const inner = [0x30, 3, 2, 1, 0, 0x04, 32, ...hash, 2, 1, 7, 0x18, 15, ...time, ...new Array<number>(16).fill(0)];
+  eq("time stamp answer", stampTime(Uint8Array.from([0x30, inner.length, ...inner]), h).toISOString(), "2026-12-28T21:45:00.000Z");
+  let said = ""; try { stampTime(Uint8Array.from([0x30, inner.length, ...inner]), await sha256("other")); } catch (e) { said = (e as Error).message; }
+  eq("stamp of another file", said, "The time stamp does not belong to this file");
+}
+
+void officeTests().catch((e) => { fails++; console.log("FAIL office", e); }).then(listTests).catch((e) => { fails++; console.log("FAIL lists", e); }).then(() => {
   console.log(fails ? `\n${fails} FAILURES` : "\nALL OK");
   process.exit(fails ? 1 : 0);
 });

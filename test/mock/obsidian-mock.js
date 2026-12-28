@@ -45,7 +45,7 @@
   class Plugin extends Component { constructor(app, manifest) { super(); this.app = app; this.manifest = manifest; this.processors = {}; this.post = []; this.commands = []; }
     addRibbonIcon(i, t, cb) { const b = document.createElement('button'); b.className = 'ribbon'; b.title = t; b.onclick = cb; document.body.appendChild(b); return b; }
     addCommand(c) { this.commands.push(c); } addSettingTab() {} registerMarkdownCodeBlockProcessor(l, fn) { this.processors[l] = fn; } registerMarkdownPostProcessor(fn) { this.post.push(fn); }
-    registerView() {} registerExtensions() {} async loadData() { return {}; } async saveData() {} }
+    registerView() {} registerExtensions() {} registerEditorExtension() {} async loadData() { return {}; } async saveData() {} }
   class PluginSettingTab { constructor(app) { this.app = app; this.containerEl = document.createElement('div'); } }
   class Setting { constructor() {} setName() { return this; } setDesc() { return this; } addText() { return this; } addToggle() { return this; } addDropdown() { return this; } addSlider() { return this; } addButton() { return this; } setHeading() { return this; } }
   const workspace = Object.assign(new Events(), { getActiveViewOfType: () => null, getActiveFile: () => null, onLayoutReady: (cb) => cb(), getLeaf: () => ({ openFile: async () => {} }) });

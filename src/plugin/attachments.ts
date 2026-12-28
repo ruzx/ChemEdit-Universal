@@ -4,10 +4,12 @@
 import { App, FuzzySuggestModal, MarkdownPostProcessorContext, MarkdownRenderChild, Modal, Notice, TFile, normalizePath } from "obsidian";
 import type ChemEditPlugin from "./main";
 import { renderAttachment, attachKind, type AttachActions } from "../attach/view";
-import { parseAttachBlock, attachMarkdown, matchExperiment, splitEmbed, parseEmbedSize } from "../attach/inbox";
+import { codeNumbersIn, parseAttachBlock, attachMarkdown, matchExperiment, splitEmbed, parseEmbedSize } from "../attach/inbox";
 import { mountAnnotator, type Annotator } from "../attach/annotate";
 import { mediaFolderFor } from "./eln";
-import { insertIntoNote, type ElnCtx, type SectionKey } from "./labbook";
+import { ensureFolder, placeFor } from "./photocode";
+import { StockPanel } from "./stockview";
+import { insertIntoNote, pictureFolder, type ElnCtx, type SectionKey } from "./labbook";
 
 /** Open with the computer's own program (Excel, a PDF reader …): Obsidian's own command for this. */
 export function openExternally(app: App, file: TFile) {
@@ -37,12 +39,18 @@ export class AttachBlock extends MarkdownRenderChild {
   }
 }
 
+/** A DataWarrior file inside a note. */
+class StockEmbed extends MarkdownRenderChild {
+  constructor(el: HTMLElement, private plugin: ChemEditPlugin, private file: TFile) { super(el); }
+  onload() { this.addChild(new StockPanel(this.plugin, this.containerEl.createDiv(), this.file)); }
+}
+
 /** Reading view: ![[x.jdx]], ![[x.xlsx]], ![[x.csv]] embeds that Obsidian cannot show by itself. */
 export function upgradeEmbeds(plugin: ChemEditPlugin, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
   for (const em of Array.from(el.querySelectorAll<HTMLElement>(".internal-embed[src]"))) {
     const src = em.getAttribute("src") ?? "";
     const link = splitEmbed(src);
-    if (!/\.(jdx|dx|jcamp|xlsx|xlsm|csv|tsv|mnova|spc)$/i.test(link.file)) continue;
+    if (!/\.(jdx|dx|jcamp|xlsx|xlsm|csv|tsv|dwar|mnova|spc)$/i.test(link.file)) continue;
     // ChemSpec shows these itself, with more tools
     if (/\.(mnova|spc)$/i.test(link.file) && (plugin.app as unknown as { plugins?: { enabledPlugins?: Set<string> } }).plugins?.enabledPlugins?.has("chemspec")) continue;
     const f = plugin.app.metadataCache.getFirstLinkpathDest(link.file, ctx.sourcePath);
@@ -50,6 +58,7 @@ export function upgradeEmbeds(plugin: ChemEditPlugin, el: HTMLElement, ctx: Mark
     const size = { ...parseEmbedSize(em.getAttribute("alt")), ...link };
     const host = createDiv({ cls: "ce-attach-embed" });
     em.replaceWith(host);
+    if (f.extension.toLowerCase() === "dwar") { ctx.addChild(new StockEmbed(host, plugin, f)); continue; }
     void plugin.app.vault.readBinary(f).then((d) => renderAttachment(host, f.name, d, actionsFor(plugin, f, ctx.sourcePath), { width: size.width, height: size.height }));
   }
 }
@@ -61,7 +70,7 @@ export function attachToExperiment(lc: ElnCtx, section: SectionKey = "analytical
     const files = Array.from(inp.files ?? []);
     if (!files.length) return;
     const app = lc.plugin.app;
-    const dir = mediaFolderFor(lc.file, lc.plugin.settings.elnMediaFolder);
+    const dir = pictureFolder(lc);
     if (dir && !app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir).catch(() => {});
     const parts: string[] = [];
     for (const file of files) {
@@ -161,13 +170,13 @@ export function askConfirm(app: App, message: string, yes = "OK"): Promise<boole
 
 // ---------------------------------------------------------------- inbox and quick photo
 /** Experiment notes (in the ELN folder or tagged #experiment) with their code: the eln code, else the file name. */
-function experimentNotes(plugin: ChemEditPlugin): Array<{ code: string; file: TFile; status: string }> {
+export function experimentNotes(plugin: ChemEditPlugin): Array<{ code: string; file: TFile; status: string }> {
   const folder = plugin.settings.elnFolder;
   const out: Array<{ code: string; file: TFile; status: string }> = [];
   for (const f of plugin.app.vault.getMarkdownFiles()) {
     const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter;
-    const tags = fm?.tags;
-    const tagged = (Array.isArray(tags) ? tags : typeof tags === "string" ? tags.split(/[\s,]+/) : []).some((t) => String(t).replace(/^#/, "") === "experiment");
+    const tags: unknown = fm?.tags;
+    const tagged = (Array.isArray(tags) ? (tags as unknown[]) : typeof tags === "string" ? tags.split(/[\s,]+/) : []).some((t) => String(t).replace(/^#/, "") === "experiment");
     if (!(folder && f.path.startsWith(folder + "/")) && !tagged) continue;
     out.push({ code: String(fm?.code ?? f.basename), file: f, status: String(fm?.status ?? "") });
   }
@@ -176,7 +185,8 @@ function experimentNotes(plugin: ChemEditPlugin): Array<{ code: string; file: TF
 
 /**
  * Move inbox files whose name holds an experiment code (EXP-450_1H.jdx, "IMG EXP450.jpg") into that experiment
- * (its own folder, or the photo folder) and show them in the note. Notes (.md) and files without a code stay.
+ * (its own folder, or the photo folder) and show them in the note. With one folder per experiment, files of an
+ * experiment that has no note yet wait in its folder. Notes (.md) and files without a code stay.
  */
 export async function fileInbox(plugin: ChemEditPlugin, quiet = false): Promise<number> {
   const app = plugin.app;
@@ -186,10 +196,18 @@ export async function fileInbox(plugin: ChemEditPlugin, quiet = false): Promise<
   if (!files.length) return 0;
   const exps = experimentNotes(plugin);
   const prefix = plugin.settings.elnPrefix || "EXP";
-    const byNote = new Map<TFile, string[]>();
+  const byNote = new Map<TFile, string[]>();
+  let waiting = 0;
   for (const f of files) {
     const hit = matchExperiment(f.name, prefix, exps);
-    if (!hit) continue;
+    if (!hit) {
+      const n = plugin.settings.elnFolderNotes ? codeNumbersIn(f.name, prefix)[0] : undefined, p = n === undefined ? null : placeFor(plugin, `${prefix}${n}`);
+      if (!p || p.note) continue;
+      await ensureFolder(app, p.folder);
+      if (app.vault.getAbstractFileByPath(`${p.folder}/${f.name}`)) continue;
+      try { await app.fileManager.renameFile(f, `${p.folder}/${f.name}`); waiting++; } catch { /* stays in the inbox */ }
+      continue;
+    }
     const target = mediaFolderFor(hit.file, plugin.settings.elnMediaFolder);
     if (target && !app.vault.getAbstractFileByPath(target)) await app.vault.createFolder(target).catch(() => {});
     let path = normalizePath(`${target ? target + "/" : ""}${f.name}`), n = 1;
@@ -204,8 +222,9 @@ export async function fileInbox(plugin: ChemEditPlugin, quiet = false): Promise<
     if (rest.length) await insertIntoNote(app, note, rest.map((x) => attachMarkdown(x)).join("\n\n"), "analytical", { date: true });
     count += names.length;
   }
-  if (count || !quiet) new Notice(count ? `Filed ${count} file${count > 1 ? "s" : ""} from ${dir} into ${byNote.size} experiment${byNote.size > 1 ? "s" : ""}` : `Nothing to file in ${dir} (no file name with an experiment code)`);
-  return count;
+  if (waiting) new Notice(`Moved ${waiting} file${waiting > 1 ? "s" : ""} into folders of experiments that have no note yet`);
+  if (count || (!quiet && !waiting)) new Notice(count ? `Filed ${count} file${count > 1 ? "s" : ""} from ${dir} into ${byNote.size} experiment${byNote.size > 1 ? "s" : ""}` : `Nothing to file in ${dir} (no file name with an experiment code)`);
+  return count + waiting;
 }
 
 /** Pick an experiment (in progress first), then the usual photo dialog. */

@@ -162,7 +162,7 @@ export class StructureView {
       code.replaceWith(span);
       this.inlineInto(span, smi, el, ctx);
     });
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    const walker = activeDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement?.closest("code,pre,.chemedit-inline") ? NodeFilter.FILTER_REJECT : n.textContent?.includes(prefix) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
     });
     const nodes: Text[] = [];
@@ -174,13 +174,13 @@ export class StructureView {
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(text))) {
-        frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        frag.appendChild(activeDocument.createTextNode(text.slice(last, m.index)));
         const span = createSpan();
         frag.appendChild(span);
         this.inlineInto(span, m[1], el, ctx);
         last = m.index + m[0].length;
       }
-      frag.appendChild(document.createTextNode(text.slice(last)));
+      frag.appendChild(activeDocument.createTextNode(text.slice(last)));
       node.replaceWith(frag);
     }
   }

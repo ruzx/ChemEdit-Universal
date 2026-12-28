@@ -18,7 +18,7 @@ window.__app.workspace.onLayoutReady = (cb) => cb();
 const add = (p, data, fm) => { const f = new OB.TFile(p, data); f.fm = fm; f.parent = { path: p.split('/').slice(0, -1).join('/') }; files.set(p, f); return f; };
 window.__add = add;
 </script>
-<script>var module = { exports: {} }; var exports = module.exports; function require(n) { if (n === 'obsidian') return window.__obsidian; throw new Error('no module ' + n); }</script>
+<script>var module = { exports: {} }; var exports = module.exports; function require(n) { if (n === 'obsidian') return window.__obsidian; if (n === '@codemirror/state') return { EditorState: { transactionFilter: { of: () => [] } } }; throw new Error('no module ' + n); }</script>
 <script src="../../main.js"></script>
 <script>
 (async () => {

@@ -6,7 +6,7 @@ import { parseMolfile, writeMolfile, normaliseScale, hasCoordinates } from "./mo
 import { layoutDoc, arrangeDoc } from "./layout";
 import { reactionRoles, Role, kekulize } from "./smiles";
 import { expandAbbreviations, isReversedLabel, lookupAbbreviation } from "./abbrev";
-import { richRuns, runsToCdxml, plainOf } from "./richtext";
+import { richRuns, plainOf } from "./richtext";
 import { journalStyle } from "./journals";
 
 // ------------------------------------------------------------------ RXN

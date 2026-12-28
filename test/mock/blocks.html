@@ -45,7 +45,7 @@ add('Protocols/sop.md', { tags: ['protocol'], name: 'Quenching organolithiums', 
 add('Characterization/c1.md', { tags: ['characterization'], name: 'RS-021 product', smiles: 'CC(=O)c1ccc(-c2ccccc2)cc1', hnmr: true, cnmr: true, hrms: '[[RS-021 HRMS.pdf]]', ir: false, mp: false });
 </script>
 <script>window.__HTE = null;</script>
-<script>var module = { exports: {} }; var exports = module.exports; function require(n) { if (n === 'obsidian') return window.__obsidian; throw new Error('no module ' + n); }</script>
+<script>var module = { exports: {} }; var exports = module.exports; function require(n) { if (n === 'obsidian') return window.__obsidian; if (n === '@codemirror/state') return { EditorState: { transactionFilter: { of: () => [] } } }; throw new Error('no module ' + n); }</script>
 <script src="../../main.js"></script>
 <script>
 (async () => {

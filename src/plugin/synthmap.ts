@@ -25,7 +25,7 @@ export async function loadExperiments(plugin: ChemEditPlugin): Promise<ExpInput[
   const out: ExpInput[] = [];
   for (const f of plugin.app.vault.getMarkdownFiles()) {
     const fm = plugin.app.metadataCache.getFileCache(f)?.frontmatter;
-    const tags = fm?.tags; const tagged = (Array.isArray(tags) ? (tags as unknown[]) : typeof tags === "string" ? tags.split(/[\s,]+/) : []).some((t) => str(t).replace(/^#/, "") === "experiment");
+    const tags: unknown = fm?.tags; const tagged = (Array.isArray(tags) ? (tags as unknown[]) : typeof tags === "string" ? tags.split(/[\s,]+/) : []).some((t) => str(t).replace(/^#/, "") === "experiment");
     if (!(folder && f.path.startsWith(folder + "/")) && !tagged) continue;
     const txt = await plugin.app.vault.cachedRead(f);
     const m = /```eln\s*\n([\s\S]*?)\n```/.exec(txt);
@@ -317,7 +317,7 @@ export class SynthesisMap {
     const W = colX(this.lay.cols) + 60, H = rowY(this.lay.rows) + 40;
     stage.setCssStyles({ width: W + "px", height: H + "px" });
     this.pz = new PanZoom(vp, stage);
-    const svg = document.createElementNS(SVGNS, "svg");
+    const svg = activeDocument.createElementNS(SVGNS, "svg");
     svg.setAttribute("width", String(W)); svg.setAttribute("height", String(H)); svg.classList.add("ce-rm-edges");
     stage.appendChild(svg);
     const compOf = new Map<string, number>();
@@ -340,7 +340,7 @@ export class SynthesisMap {
       const y = this.best(st), stt = this.stepStatus(st);
       const w = (1.4 + 3.2 * ((y ?? 30) / 100)).toFixed(1);
       for (const [d, arrow] of [[curve(colX(a.x) + CW, rowY(a.y) + CH / 2, sx, sy), false], [curve(sx + SWD, sy, colX(b.x) - 6, rowY(b.y) + CH / 2), true]] as const) {
-        const p = document.createElementNS(SVGNS, "path");
+        const p = activeDocument.createElementNS(SVGNS, "path");
         p.setAttribute("d", d);
         p.classList.add("ce-rm-edge", "is-" + stt);
         if (this.hl.has(st.id)) p.classList.add("is-hl");
@@ -350,7 +350,7 @@ export class SynthesisMap {
         svg.appendChild(p);
       }
     }
-    const defs = document.createElementNS(SVGNS, "g"); setSvgChildren(defs, `<defs><marker id="ce-rm-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ce-rm-arrhead"/></marker></defs>`); svg.insertBefore(defs.firstChild!, svg.firstChild);
+    const defs = activeDocument.createElementNS(SVGNS, "g"); setSvgChildren(defs, `<defs><marker id="ce-rm-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ce-rm-arrhead"/></marker></defs>`); svg.insertBefore(defs.firstChild!, svg.firstChild);
     // compounds
     for (const [k, p] of this.lay.nodeXY) {
       const n = this.g.nodes.get(k)!;

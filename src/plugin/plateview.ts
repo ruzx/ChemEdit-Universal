@@ -6,7 +6,7 @@
 
 import { Notice, setIcon } from "obsidian";
 import type ChemEditPlugin from "./main";
-import { HteData, HFactor, HLevel, HRun, lvl, recipe, Line } from "../chem/hte";
+import { HteData, HFactor, HRun, lvl, recipe } from "../chem/hte";
 import { mwOf, fmtNum } from "./calcview";
 import { str, num } from "../chem/util";
 

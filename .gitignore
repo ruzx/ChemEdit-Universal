@@ -152,3 +152,9 @@ private/
 *.pptx
 *.xlsx
 data.json
+
+# share page, built with npm run viewer
+tools/share-viewer/out/
+
+
+ignore/

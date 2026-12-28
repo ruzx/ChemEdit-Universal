@@ -28,7 +28,7 @@ export interface AttachActions {
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
-  const e = htmlEl(document, tag, cls);
+  const e = htmlEl(activeDocument, tag, cls);
   if (text !== undefined) e.textContent = text;
   return e;
 };
@@ -152,11 +152,11 @@ export function plotSpectrum(s: MiniSpectrum, height = 260): HTMLElement {
   const full: [number, number] = [xmin, xmax];
   let view: [number, number] = [...full];
   const wrap = el("div", "ce-att-plot");
-  const svg = document.createElementNS(SVGNS, "svg");
+  const svg = activeDocument.createElementNS(SVGNS, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   svg.setAttribute("class", "ce-att-svg");
   wrap.append(svg);
-  const mk = (tag: string, attrs: Record<string, string | number>, parent: Element = svg) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, String(attrs[k])); parent.append(e); return e; };
+  const mk = (tag: string, attrs: Record<string, string | number>, parent: Element = svg) => { const e = activeDocument.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, String(attrs[k])); parent.append(e); return e; };
   const draw = () => {
     svg.replaceChildren();
     const [a, b] = view;

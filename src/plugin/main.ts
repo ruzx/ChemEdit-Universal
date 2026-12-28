@@ -11,9 +11,12 @@ import { initCanvasBridge } from "./bridges/canvas";
 import { initExcalidrawBridge } from "./bridges/excalidraw";
 import { ChemDoc } from "../chem/model";
 import { parseAny, docToSmiles, docToNative, looksLikeSmiles, computeProperties, serialize } from "../chem/index";
-import { readClip, dumpClipboard } from "./clipboard";
+import { dumpClipboard } from "./clipboard";
+import { pasteStructure, registerChemPaste } from "./chempaste";
+import { LabPhotoModal } from "./photocode";
 import { renderSVG, RenderOptions } from "../render/svg";
 import { contractAbbreviations } from "../chem/abbrev";
+import { STOCK_VIEW, StockFileView, stockMenu } from "./stockview";
 import { LabView, LAB_VIEW, PageId } from "./lab";
 import { CalcRenderer, LEGACY_DEFAULT, insertCalc, calcBlock } from "./calcview";
 import { SynthesisMapBlock, invalidateSharedSynthesis } from "./synthmap";
@@ -34,7 +37,10 @@ import { PhotoModal, StepModal, elnCtxForFile } from "./labbook";
 import { SiProjectModal } from "./sinote";
 import { ContextView, CONTEXT_VIEW } from "./contextpanel";
 import { AttachBlock, AnnotateModal, upgradeEmbeds, fileInbox, PhotoToExperimentModal } from "./attachments";
-import { ElnRenderer, PromptModal, experimentTemplate, createExperimentFile, nextExperimentCode, elnFromDoc } from "./eln";
+import { elnGuard } from "./elnguard";
+import { ElnRenderer, PromptModal, experimentTemplate, createExperimentFile, nextExperimentCode, elnFromDoc, readEln, hasExperiment, toggleLock, redrawNotes } from "./eln";
+import { RecordModal, checkRecords } from "./record";
+import { isLocked } from "../chem/elnlock";
 import { ElnData } from "../chem/eln";
 import { setSvg } from "../render/dom";
 import { fileStamp, isoDate } from "./dates";
@@ -73,6 +79,7 @@ export default class ChemEditPlugin extends Plugin {
     }
     this.registerMarkdownPostProcessor((el, ctx) => this.view.inline(el, ctx));
     const eln = new ElnRenderer(this);
+    this.registerEditorExtension(elnGuard());
     for (const [tag, fn] of [["eln", (s: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => eln.render(s, el, ctx)], ["eln-list", (s: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => eln.renderList(s, el, ctx)]] as const) {
       try { this.registerMarkdownCodeBlockProcessor(tag, fn); } catch { console.warn(`ChemEdit: \`\`\`${tag} already handled by another plugin.`); }
     }
@@ -107,10 +114,14 @@ export default class ChemEditPlugin extends Plugin {
     this.addCommand({ id: "new-experiment-from-drawing", name: "New experiment from a drawn reaction", callback: () => this.openEditor(null, (r) => this.newExperiment(undefined, elnFromDoc(r.doc)), { title: "Draw the reaction", saveLabel: "Create experiment" }) });
     this.addCommand({ id: "insert-experiment-index", name: "Insert experiments index (ELN)", editorCallback: (ed) => ed.replaceSelection("```eln-list\nfolder: " + this.settings.elnFolder + "\n```\n") });
     this.registerView(LAB_VIEW, (leaf) => new LabView(leaf, this));
+    this.registerView(STOCK_VIEW, (leaf) => new StockFileView(leaf, this));
+    try { this.registerExtensions(["dwar"], STOCK_VIEW); } catch { console.warn("ChemEdit: .dwar already handled by another plugin"); }
+    this.addCommand({ id: "search-inventory-structure", name: "Search the inventory by structure (draw a substructure)", icon: "search", callback: () => void this.openLab("inventory", "structure") });
     this.registerView(PLAN_VIEW, (leaf) => new PlanView(leaf, this));
     this.registerView(CONTEXT_VIEW, (leaf) => new ContextView(leaf, this));
     this.addCommand({ id: "open-chem-context", name: "Open chem context (side pane that follows the experiment or compound)", callback: () => void this.openContext() });
     this.addRibbonIcon("flask-conical", "ChemEdit Lab", () => this.openLab("overview"));
+    this.addRibbonIcon("camera", "Lab photo or TLC", () => new LabPhotoModal(this, "photo").open());
     this.addRibbonIcon("microscope", "Chem context", () => void this.openContext());
     this.addCommand({ id: "open-lab", name: "Open ChemEdit Lab (overview)", callback: () => this.openLab("overview") });
     this.addCommand({ id: "open-eln-dashboard", name: "Open experiments (ELN dashboard)", callback: () => this.openLab("experiments") });
@@ -136,6 +147,7 @@ export default class ChemEditPlugin extends Plugin {
       this.openEditor(null, (r) => ed.replaceSelection(nmrBlock(r.smiles)), { title: "Structure for NMR prediction", saveLabel: "Predict" });
     } });
     this.registerEvent(this.app.workspace.on("file-menu", (menu: Menu, file: unknown) => {
+      stockMenu(this, menu, file);
       if (file instanceof TFile && /^(png|jpe?g|webp|gif|bmp)$/i.test(file.extension)) menu.addItem((i) => i.setTitle("Annotate a copy (arrows, circles, labels)").setIcon("pencil").onClick(() => new AnnotateModal(this.app, file, this.app.workspace.getActiveFile()?.path).open()));
       if (file instanceof TFile && isOfficeFile(file.name)) menu.addItem((i) => i.setTitle("Open ChemDraw drawings inside").setIcon("hexagon").onClick(() => {
         void this.app.vault.readBinary(file).then((d) => openOffice(this, file.name, d, file.parent?.path ?? "", this.activeEditor()));
@@ -163,6 +175,8 @@ export default class ChemEditPlugin extends Plugin {
     this.addCommand({ id: "eln-tlc", name: "Lab book: TLC from photo", checkCallback: withNote((c) => new TlcModal(c).open()) });
     this.addCommand({ id: "eln-photo", name: "Lab book: add photo", checkCallback: withNote((c) => new PhotoModal(c).open()) });
     this.addCommand({ id: "eln-photo-to-experiment", name: "Photo to experiment… (pick the experiment, then take the photo)", callback: () => new PhotoToExperimentModal(this, (f) => { void elnCtxForFile(this, f).then((c) => new PhotoModal(c).open()); }).open() });
+    this.addCommand({ id: "lab-photo", name: "Lab photo (goes to the experiment whose code is in the picture)", icon: "camera", callback: () => new LabPhotoModal(this, "photo").open() });
+    this.addCommand({ id: "lab-photo-tlc", name: "TLC photo (goes to the experiment whose code is in the picture)", icon: "scan-line", callback: () => new LabPhotoModal(this, "tlc").open() });
     this.addCommand({ id: "eln-supporting-info", name: "Supporting Information draft from a project's experiments", callback: () => { void new SiProjectModal(this).load(); } });
     this.addCommand({ id: "eln-file-inbox", name: "File the ELN inbox now (files named with an experiment code)", callback: () => { void fileInbox(this, false); } });
     // inbox: file new arrivals by the experiment code in their name
@@ -171,6 +185,17 @@ export default class ChemEditPlugin extends Plugin {
       run();
       this.registerEvent(this.app.vault.on("create", (f) => { const d = (this.settings.elnInboxFolder || "").replace(/^\/|\/$/g, ""); if (d && f.path.startsWith(d + "/")) run(); }));
     });
+    // for the experiment that is open
+    const withExperiment = (run: (f: TFile, locked: boolean) => void) => (checking: boolean) => {
+      const f = this.app.workspace.getActiveFile();
+      if (!f || f.extension !== "md" || !hasExperiment(this.app, f)) return false;
+      if (!checking) void readEln(this.app, f).then((d) => { if (d) run(f, isLocked(d)); else new Notice("This note has no experiment table"); });
+      return true;
+    };
+    this.addCommand({ id: "eln-final-record", name: "Make the final record (PDF) of this experiment", icon: "file-check", checkCallback: withExperiment((f) => new RecordModal(this, f).open()) });
+    this.addCommand({ id: "eln-check-record", name: "Check the final records of this experiment against their checksums", icon: "shield-check", checkCallback: withExperiment((f) => { void checkRecords(this, f).then((t) => { new Notice(t, 12000); }); }) });
+    this.addCommand({ id: "eln-lock", name: "Lock or unlock this experiment", icon: "lock", checkCallback: withExperiment((f, locked) => { toggleLock(this.app, f, locked); }) });
+    this.addCommand({ id: "eln-simple", name: "Switch the simple ELN view on or off", icon: "minimize-2", callback: async () => { this.settings.elnSimple = !this.settings.elnSimple; await this.saveSettings(); redrawNotes(this.app); new Notice(`Simple ELN view ${this.settings.elnSimple ? "on" : "off"}`); } });
     this.addCommand({ id: "eln-step", name: "Lab book: add experimental step", checkCallback: withNote((c) => new StepModal(c, "experimental").open()) });
     this.addCommand({
       id: "save-structure-file", name: "Save structure file (when autosave is off)",
@@ -195,7 +220,8 @@ export default class ChemEditPlugin extends Plugin {
     }
 
     // double-click on an embedded ChemEdit SVG image → edit
-    this.registerDomEvent(document, "dblclick", (e) => { void this.onDocDblClick(e); }, true);
+    this.registerDomEvent(activeDocument, "dblclick", (e) => { void this.onDocDblClick(e); }, true);
+    registerChemPaste(this, () => this.settings.chemPaste, (d) => this.saveSvgFile(d));
     // editor context menu
     this.registerEvent(this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
       menu.addItem((i) => i.setTitle("Insert chemical structure").setIcon("hexagon").onClick(() => this.drawNew()));
@@ -316,7 +342,7 @@ export default class ChemEditPlugin extends Plugin {
     const dir = folder ?? this.settings.elnFolder;
     const c = code ?? nextExperimentCode(this.app, dir, this.settings.elnPrefix || "EXP");
     const sections = this.settings.elnSections.split(",").map((x) => x.trim()).filter(Boolean);
-    return createExperimentFile(this.app, dir, c, experimentTemplate(c, isoDate(), data, sections, this.settings.elnTemplate), this.settings.elnFolderNotes);
+    return createExperimentFile(this.app, dir, c, experimentTemplate(c, isoDate(), data, sections, this.settings.elnSimple ? "simple" : this.settings.elnTemplate), this.settings.elnFolderNotes);
   }
 
   // ------------------------------------------------------------------ editor entry points
@@ -374,29 +400,15 @@ export default class ChemEditPlugin extends Plugin {
   // Obsidian adds styles.css only after onload has finished (and later still when the plugin is
   // re-enabled), so look again a few times before warning; otherwise the warning shows on every start.
   private checkStylesheet(tries = 0) {
-    const probe = document.body.createDiv({ cls: "ce-css-probe" });
+    const probe = activeDocument.body.createDiv({ cls: "ce-css-probe" });
     const id = getComputedStyle(probe).getPropertyValue("--ce-css-id").trim().replace(/"/g, "");
     probe.remove();
     if (id === __CE_CSS_ID__) return;
     if (tries < 6) { const t = window.setTimeout(() => this.checkStylesheet(tries + 1), 500 * (tries + 1)); this.register(() => window.clearTimeout(t)); return; }
-    new Notice(`ChemEdit: styles.css ${id ? "does not match this main.js (it is from another build)" : "is missing"}. Copy styles.css and main.js from the same build into .obsidian/plugins/${this.manifest.id}/ and reload the plugin.`, 15000);
+    new Notice(`ChemEdit: styles.css ${id ? "does not match this main.js (it is from another build)" : "is missing"}. Copy styles.css and main.js from the same build into ${this.app.vault.configDir}/plugins/${this.manifest.id}/ and reload the plugin.`, 15000);
   }
 
-  /** Insert what ChemDraw (or anything else) put on the clipboard: one molecule → ```smiles, a scheme → ```cdxml. */
-  async pasteStructure(ed: Editor) {
-    const clip = await readClip(null);
-    if (!clip.doc) { new Notice("No structure on the clipboard. Formats found: " + (clip.formats.join(", ") || "none"), 8000); return; }
-    const d = clip.doc;
-    const simple = !d.arrows.length && !d.texts.length && !d.pluses.length;
-    let smiles = "";
-    if (simple) { try { smiles = docToSmiles(d); } catch { /* keep the drawing */ } }
-    const lang = smiles ? "smiles" : "cdxml";
-    const body = smiles || serialize(d, "cdxml");
-    const cur = ed.getCursor();
-    const needsNl = ed.getLine(cur.line).trim().length > 0 && cur.ch > 0;
-    ed.replaceSelection(`${needsNl ? "\n" : ""}\`\`\`${lang}\n${body}\n\`\`\`\n`);
-    new Notice(`${smiles ? "Structure" : "Scheme"} pasted${clip.source === "ChemDraw" ? " from ChemDraw" : ""}`);
-  }
+  pasteStructure(ed: Editor) { return pasteStructure(ed, (d) => this.saveSvgFile(d)); }
 
   async saveSvgFile(doc: ChemDoc, existing?: TFile): Promise<TFile | null> {
     const svg = this.svgFor(doc, { forFile: true });

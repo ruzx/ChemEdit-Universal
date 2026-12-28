@@ -45,7 +45,7 @@ export function inflateHere(data: Uint8Array, format: "deflate" | "deflate-raw" 
 
 async function inflate(data: Uint8Array, format: "deflate" | "deflate-raw" | "gzip"): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") return inflateHere(data, format); // iOS before 16.4
-  const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream(format)).getReader();
+  const reader = (new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream(format)) as ReadableStream<Uint8Array>).getReader();
   const parts: Uint8Array[] = [];
   let n = 0;
   for (;;) {
