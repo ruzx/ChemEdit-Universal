@@ -1,5 +1,6 @@
 // CanvasBridge.ts — ported from ChemEdit 1.x, now backed by the built-in editor
-import { Notice, TFile, ItemView, setIcon, requestUrl } from 'obsidian';
+import { Notice, TFile, ItemView, setIcon } from 'obsidian';
+import { askOnline, openOnline } from '../net';
 import type ChemEditPlugin from '../main';
 import { extractDataFromSvg } from '../svgmeta';
 import { textForFile } from '../chemfiles';
@@ -87,7 +88,7 @@ async function handleCanvasAction(plugin: ChemEditPlugin, view: ItemView, action
             if (!/^[A-Za-z0-9@+\-[\]()\\/=#%]+$/.test(textVal) || !/[CNOcno]/.test(textVal)) {
                 try {
                     if (!plugin.settings.nameLookup) throw new Error('off');
-                    const opsin = await requestUrl(`https://opsin.ch.cam.ac.uk/opsin/${encodeURIComponent(textVal)}.smi`);
+                    const opsin = await askOnline(`https://opsin.ch.cam.ac.uk/opsin/${encodeURIComponent(textVal)}.smi`);
                     if (opsin.status === 200) smi = opsin.text.trim();
                 } catch { /* offline, or online look-ups are switched off */ }
             }
@@ -123,7 +124,7 @@ async function handleCanvasAction(plugin: ChemEditPlugin, view: ItemView, action
     }
 
     if (actionType === 'copy') { void navigator.clipboard.writeText(smilesData); new Notice("SMILES Copied!"); return; }
-    if (actionType === 'web') { window.open(`https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(smilesData)}`, '_blank'); return; }
+    if (actionType === 'web') { openOnline(`https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(smilesData)}`); return; }
 
     if (actionType === 'props') {
         new Notice("Calculating Properties...");
@@ -131,7 +132,7 @@ async function handleCanvasAction(plugin: ChemEditPlugin, view: ItemView, action
         let iupac = "";
         try {
             if (!plugin.settings.nameLookup) throw new Error('off');
-            const res = await requestUrl(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smilesData)}/property/IUPACName/JSON`);
+            const res = await askOnline(`https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(smilesData)}/property/IUPACName/JSON`);
             if (res.status === 200) iupac = iupacOf(res.json);
         } catch { /* offline, or online look-ups are switched off */ }
 

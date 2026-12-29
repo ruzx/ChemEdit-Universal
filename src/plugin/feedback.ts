@@ -2,6 +2,7 @@
 // Also remembers the plugin's last few error messages (in memory only) for the optional system info.
 
 import { str } from "../chem/util";
+import { openOnline } from "./net";
 import * as OB from "obsidian";
 import { App, Modal, Notice, Setting } from "obsidian";
 import { REPORT_KINDS as KINDS, reportTitle, issueUrl, scrubPaths, type ReportKind as Kind } from "../chem/report";
@@ -74,7 +75,7 @@ export class FeedbackModal extends Modal {
       const { title, body } = buildReport(this.plugin, this.kind, this.text, this.info);
       const { url, truncated } = issueUrl(this.plugin.repoUrl || DEFAULT_REPO, title, body, PLAT.isWin ? 1900 : 7000); // Windows passes only about 2000 characters to the browser
       if (truncated) await this.copy();
-      window.open(url, "_blank");
+      openOnline(url);
       if (truncated) new Notice("The text was long — the full report is on your clipboard");
       this.close();
     }));

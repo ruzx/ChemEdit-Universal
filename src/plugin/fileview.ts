@@ -80,6 +80,8 @@ export class ChemFileView extends TextFileView {
       }
       this.editor = new ChemEditor(this.contentEl, {
         colorAtoms: this.plugin.settings.colorAtoms,
+        simpleTools: this.plugin.settings.editorSimple,
+        onSimpleTools: (on) => { this.plugin.settings.editorSimple = on; void this.plugin.saveSettings(); },
         readClipboard: async (e) => (await readClip(e)).doc ?? null,
         resolveName: this.plugin.settings.nameLookup ? (n) => this.plugin.resolveName(n) : undefined,
         saveFile: (n, d) => { void this.plugin.saveExport(n, d); },

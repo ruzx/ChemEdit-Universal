@@ -3,6 +3,7 @@
 --ce-hover:var(--background-modifier-hover,rgba(0,0,0,.06));--ce-tri:#d23b2f;--ce-btn:30px;
 display:flex;flex-direction:column;height:100%;min-height:360px;background:var(--ce-bg);color:var(--ce-ink);font:13px/1.3 var(--font-interface);outline:none;position:relative;user-select:none;-webkit-user-select:none;overflow:hidden}
 .ce-root *{box-sizing:border-box}
+.ce-bars{flex:none;min-width:0}
 .ce-top,.ce-sub{display:flex;align-items:center;gap:1px;padding:3px 6px;background:var(--ce-panel);border-bottom:1px solid var(--ce-border);overflow-x:auto;overflow-y:hidden;flex:none}
 .ce-sub{padding:2px 6px;background:var(--ce-bg)}
 .ce-sep{flex:none;width:1px;height:20px;background:var(--ce-border);margin:0 5px}
@@ -81,3 +82,6 @@ display:flex;flex-direction:column;height:100%;min-height:360px;background:var(-
 /* touch / narrow screens */
 @media (pointer:coarse){.ce-root{--ce-btn:40px}.ce-menu-item{padding:10px 14px 10px 6px;font-size:15px}.ce-elbtn{min-width:38px;font-size:15px}.ce-qp-chip{min-width:36px;height:36px}.ce-qp{max-width:340px}.ce-tri{border-left-width:9px;border-bottom-width:9px}}
 @media (max-width:640px){.ce-hide-narrow,.ce-hint{display:none}.ce-import{flex-basis:110px}.ce-analysis.ce-open{position:absolute;left:0;right:0;bottom:0;width:auto;max-height:55%;border-left:0;border-top:1px solid var(--ce-border);z-index:30}.ce-status{gap:8px}.ce-flyout-tmpl{grid-template-columns:repeat(3,78px)}}
+
+/* the short toolbar shows everything at once on a phone held upright */
+@media (max-width:640px){.ce-simple .ce-top,.ce-simple .ce-sub{flex-wrap:wrap;overflow:visible}.ce-simple .ce-sep,.ce-simple .ce-spacer{display:none}.ce-simple .ce-import{flex:1 1 90px}.ce-simple .ce-sub .ce-btn{min-width:34px;padding:0 2px}}

@@ -55,6 +55,9 @@ export interface EditorOptions {
   readClipboard?: (e: ClipboardEvent | null) => Promise<ChemDoc | null>;
   /** PNG export: pixels per SVG pixel (default 4 ≈ 300 dpi at journal size) */
   pngScale?: number;
+  /** the short toolbar with the everyday tools, and what to do when the user switches */
+  simpleTools?: boolean;
+  onSimpleTools?: (simple: boolean) => void;
 }
 
 const ELEMENT_KEYS: Record<string, string> = { c: "C", n: "N", o: "O", s: "S", p: "P", f: "F", h: "H", i: "I", l: "Cl", b: "Br" };
@@ -213,83 +216,9 @@ export class ChemEditor {
 
   private build() {
     this.menu = new PopupMenu(this.root);
-    const top = this.el("div", "ce-top", this.root);
-    this.undoBtn = this.btn(top, "undo", "Undo (Ctrl+Z)", () => this.undo());
-    this.redoBtn = this.btn(top, "redo", "Redo (Ctrl+Shift+Z)", () => this.redo());
-    this.el("span", "ce-sep", top);
-    this.group(top, "select", [
-      { key: "select", icon: "select", title: "Select, move, rotate (V / Esc) — Alt+drag draws a lasso", tool: { k: "select" } },
-      { key: "lasso", icon: "lassoFree", title: "Lasso select (L)", tool: { k: "lasso" } },
-    ]);
-    this.group(top, "erase", [{ key: "erase", icon: "erase", title: "Eraser (E)", tool: { k: "erase" } }]);
-    this.el("span", "ce-sep", top);
-    this.group(top, "bond", [
-      { key: "bond:single", icon: "single", title: "Single bond (1) — click a bond to cycle order", tool: { k: "bond", t: "single" } },
-      { key: "bond:double", icon: "double", title: "Double bond (2)", tool: { k: "bond", t: "double" } },
-      { key: "bond:triple", icon: "triple", title: "Triple bond (3)", tool: { k: "bond", t: "triple" } },
-      { key: "bond:wedge", icon: "wedge", title: "Wedge (W) — click again to reverse", tool: { k: "bond", t: "wedge" } },
-      { key: "bond:hash", icon: "hash", title: "Hashed wedge (H)", tool: { k: "bond", t: "hash" } },
-      { key: "bond:wavy", icon: "wavy", title: "Wavy (unknown stereo)", tool: { k: "bond", t: "wavy" } },
-    ]);
-    this.group(top, "chain", [{ key: "chain", icon: "chain", title: "Chain — drag to draw (C)", tool: { k: "chain" } }]);
-    this.group(top, "ring", [
-      { key: "ring:benz", icon: "benzene", title: "Benzene (A)", tool: { k: "ring", n: 6, arom: true } },
-      { key: "ring:6", icon: "r6", title: "Cyclohexane (6)", tool: { k: "ring", n: 6, arom: false } },
-      { key: "ring:5", icon: "r5", title: "Cyclopentane (5)", tool: { k: "ring", n: 5, arom: false } },
-      { key: "ring:3", icon: "r3", title: "Cyclopropane (3)", tool: { k: "ring", n: 3, arom: false } },
-      { key: "ring:4", icon: "r4", title: "Cyclobutane (4)", tool: { k: "ring", n: 4, arom: false } },
-      { key: "ring:7", icon: "r7", title: "Cycloheptane (7)", tool: { k: "ring", n: 7, arom: false } },
-      { key: "ring:8", icon: "r8", title: "Cyclooctane (8)", tool: { k: "ring", n: 8, arom: false } },
-    ]);
-    this.group(top, "tmpl", TEMPLATES.map(([name, smi]) => ({ key: "tmpl:" + name, icon: "tmpl", title: name + " template", tool: { k: "template", name, smi }, thumb: smi })));
-    this.group(top, "charge", [
-      { key: "charge:+", icon: "plusCharge", title: "Positive charge (+)", tool: { k: "charge", d: 1 } },
-      { key: "charge:-", icon: "minusCharge", title: "Negative charge (−)", tool: { k: "charge", d: -1 } },
-    ]);
-    this.group(top, "arrow", (["forward", "equilibrium", "retro", "resonance", "dashed"] as ArrowKind[]).map((k) => ({
-      key: "arrow:" + k, icon: k === "forward" ? "arrow" : k, title: { forward: "Reaction arrow (R)", equilibrium: "Equilibrium arrow", retro: "Retrosynthetic arrow", resonance: "Resonance arrow", dashed: "Dashed arrow" }[k], tool: { k: "arrow", kind: k },
-    })));
-    this.group(top, "plus", [{ key: "plus", icon: "plus", title: "Reaction plus", tool: { k: "plus" } }]);
-    this.group(top, "text", [{ key: "text", icon: "text", title: "Text / caption (T) — digits after letters become subscripts", tool: { k: "text" } }]);
-    this.el("span", "ce-sep", top);
-    this.btn(top, "clean", "Clean up structure (selection or all)", () => this.clean());
-    this.btn(top, "flipH", "Flip horizontal", () => this.flip(true));
-    this.btn(top, "flipV", "Flip vertical", () => this.flip(false));
-    this.btn(top, "more", "More structure commands", (e) => this.showMenuAt(e.currentTarget as HTMLElement, this.structureMenu()));
-    this.el("span", "ce-sep ce-hide-narrow", top);
-    this.btn(top, "zoomOut", "Zoom out", () => this.zoomBy(1 / 1.25)).classList.add("ce-hide-narrow");
-    this.btn(top, "fit", "Fit to view (Ctrl+0)", () => this.fit());
-    this.btn(top, "zoomIn", "Zoom in", () => this.zoomBy(1.25)).classList.add("ce-hide-narrow");
-    this.el("span", "ce-spacer", top);
-    this.importInput = this.el("input", "ce-import", top);
-    this.importInput.placeholder = this.opts.resolveName ? "SMILES / name…" : "SMILES / Molfile…";
-    this.importInput.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") { e.preventDefault(); void this.importText(this.importInput.value); }
-      if (e.key === "Escape") { this.importInput.value = ""; this.focus(); }
-    });
-    this.btn(top, "open", "Add structure: from the text box, or open a file (MOL, SDF, RXN, CDXML, KET, SMI, SVG)", () => {
-      if (this.importInput.value.trim()) void this.importText(this.importInput.value); else this.fileInput.click();
-    });
-    this.btn(top, "download", "Copy / export (SMILES, Molfile, CDXML, SVG, PNG…)", (e) => this.showMenuAt(e.currentTarget as HTMLElement, this.exportMenu()));
-    const an = this.btn(top, "sigma", "Analysis: formula, exact mass, m/z, elemental analysis", () => this.toggleAnalysis());
-    this.toolBtns.set("analysis", an);
-    this.btn(top, "help", "Shortcuts & help (?)", (e) => this.showHelp(e));
-
-    // second bar: elements & labels (ChemWindow-style style bar)
-    const sub = this.el("div", "ce-sub", this.root);
-    for (const el of ["C", "H", "N", "O", "S", "P", "F", "Cl", "Br", "I"]) {
-      const b = this.btn(sub, "", `${el} — click atoms to set, or hover an atom and press ${Object.keys(ELEMENT_KEYS).find((k) => ELEMENT_KEYS[k] === el)?.toUpperCase() ?? el}`, () => this.setTool({ k: "atom", el }), el);
-      b.classList.add(`ce-el-${el}`, "ce-elbtn");
-      this.toolBtns.set("atom:" + el, b);
-    }
-    const pt = this.btn(sub, "table", "Periodic table", () => this.showPeriodicTable(pt));
-    this.toolBtns.set("atom:other", pt);
-    const lb = this.btn(sub, "", "Label / abbreviation (OMe, Boc, Ph…)", () => this.showLabelPop(lb), "Abc");
-    lb.classList.add("ce-elbtn");
-    this.toolBtns.set("atom:label", lb);
-    this.el("span", "ce-sep", sub);
-    this.hintEl = this.el("span", "ce-hint", sub);
+    this.simple = this.opts.simpleTools !== false;
+    this.barsEl = this.el("div", "ce-bars", this.root);
+    this.buildBars();
 
     const main = this.el("div", "ce-main", this.root);
     this.wrap = this.el("div", "ce-canvas-wrap", main);
@@ -335,6 +264,152 @@ export class ChemEditor {
     this.setTool(this.tool);
   }
 
+  private simple = true;
+  private barsEl!: HTMLDivElement;
+
+  /** The two rows of buttons. Called again when the user switches between the short and the full toolbar. */
+  private buildBars() {
+    clearEl(this.barsEl);
+    this.barsEl.classList.toggle("ce-simple", this.simple);
+    this.groups.clear(); this.toolBtns.clear();
+    const top = this.el("div", "ce-top", this.barsEl);
+    this.undoBtn = this.btn(top, "undo", "Undo (Ctrl+Z)", () => this.undo());
+    this.redoBtn = this.btn(top, "redo", "Redo (Ctrl+Shift+Z)", () => this.redo());
+    // every tool once; the two toolbars below only arrange them
+    const select: Variant[] = [
+      { key: "select", icon: "select", title: "Select, move, rotate (V / Esc) — Alt+drag draws a lasso", tool: { k: "select" } },
+      { key: "lasso", icon: "lassoFree", title: "Lasso select (L)", tool: { k: "lasso" } },
+    ];
+    const erase: Variant[] = [{ key: "erase", icon: "erase", title: "Eraser (E)", tool: { k: "erase" } }];
+    const bond: Variant[] = [
+      { key: "bond:single", icon: "single", title: "Single bond (1) — click a bond to cycle order", tool: { k: "bond", t: "single" } },
+      { key: "bond:double", icon: "double", title: "Double bond (2)", tool: { k: "bond", t: "double" } },
+      { key: "bond:triple", icon: "triple", title: "Triple bond (3)", tool: { k: "bond", t: "triple" } },
+      { key: "bond:wedge", icon: "wedge", title: "Wedge (W) — click again to reverse", tool: { k: "bond", t: "wedge" } },
+      { key: "bond:hash", icon: "hash", title: "Hashed wedge (H)", tool: { k: "bond", t: "hash" } },
+      { key: "bond:wavy", icon: "wavy", title: "Wavy (unknown stereo)", tool: { k: "bond", t: "wavy" } },
+    ];
+    const chain: Variant[] = [{ key: "chain", icon: "chain", title: "Chain — drag to draw (C)", tool: { k: "chain" } }];
+    const ring: Variant[] = [
+      { key: "ring:benz", icon: "benzene", title: "Benzene (A)", tool: { k: "ring", n: 6, arom: true } },
+      { key: "ring:6", icon: "r6", title: "Cyclohexane (6)", tool: { k: "ring", n: 6, arom: false } },
+      { key: "ring:5", icon: "r5", title: "Cyclopentane (5)", tool: { k: "ring", n: 5, arom: false } },
+      { key: "ring:3", icon: "r3", title: "Cyclopropane (3)", tool: { k: "ring", n: 3, arom: false } },
+      { key: "ring:4", icon: "r4", title: "Cyclobutane (4)", tool: { k: "ring", n: 4, arom: false } },
+      { key: "ring:7", icon: "r7", title: "Cycloheptane (7)", tool: { k: "ring", n: 7, arom: false } },
+      { key: "ring:8", icon: "r8", title: "Cyclooctane (8)", tool: { k: "ring", n: 8, arom: false } },
+    ];
+    const tmpl: Variant[] = TEMPLATES.map(([name, smi]) => ({ key: "tmpl:" + name, icon: "tmpl", title: name + " template", tool: { k: "template", name, smi }, thumb: smi }));
+    const charge: Variant[] = [
+      { key: "charge:+", icon: "plusCharge", title: "Positive charge (+)", tool: { k: "charge", d: 1 } },
+      { key: "charge:-", icon: "minusCharge", title: "Negative charge (−)", tool: { k: "charge", d: -1 } },
+    ];
+    const arrow: Variant[] = (["forward", "equilibrium", "retro", "resonance", "dashed"] as ArrowKind[]).map((k) => ({
+      key: "arrow:" + k, icon: k === "forward" ? "arrow" : k, title: { forward: "Reaction arrow (R)", equilibrium: "Equilibrium arrow", retro: "Retrosynthetic arrow", resonance: "Resonance arrow", dashed: "Dashed arrow" }[k], tool: { k: "arrow", kind: k },
+    }));
+    const plus: Variant[] = [{ key: "plus", icon: "plus", title: "Reaction plus", tool: { k: "plus" } }];
+    const text: Variant[] = [{ key: "text", icon: "text", title: "Text / caption (T) — digits after letters become subscripts", tool: { k: "text" } }];
+    this.el("span", "ce-sep", top);
+    this.group(top, "select", select);
+    this.group(top, "erase", erase);
+    this.el("span", "ce-sep", top);
+    if (this.simple) {
+      // one click for each everyday bond and ring; what is rare stays in the menu, the shortcuts and the right-click panel
+      for (const [i, id] of (["bond1", "bond2", "bond3"] as const).entries()) this.group(top, id, [bond[i]]);
+      this.group(top, "stereo", bond.slice(3));
+      this.el("span", "ce-sep", top);
+      this.group(top, "benzene", [ring[0]]);
+      this.group(top, "ring6", [ring[1]]);
+      this.group(top, "tmpl", [...ring.slice(2).map((v) => ({ ...v, thumb: `C1${"C".repeat((v.tool as { n: number }).n - 1)}1` })), ...tmpl]);
+      this.el("span", "ce-sep", top);
+      this.group(top, "arrow", [...arrow, ...plus]);
+      this.group(top, "text", text);
+      const rest = this.el("div", "", top); // not shown, but still found by name and on the right-click panel
+      setStyles(rest, { display: "none" });
+      this.group(rest, "chain", chain);
+    } else {
+      this.group(top, "bond", bond);
+      this.group(top, "chain", chain);
+      this.group(top, "ring", ring);
+      this.group(top, "tmpl", tmpl);
+      this.group(top, "charge", charge);
+      this.group(top, "arrow", arrow);
+      this.group(top, "plus", plus);
+      this.group(top, "text", text);
+    }
+    this.el("span", "ce-sep", top);
+    this.btn(top, "clean", "Clean up structure (selection or all)", () => this.clean());
+    if (!this.simple) {
+      this.btn(top, "flipH", "Flip horizontal", () => this.flip(true));
+      this.btn(top, "flipV", "Flip vertical", () => this.flip(false));
+    }
+    this.btn(top, "more", "More structure commands", (e) => this.showMenuAt(e.currentTarget as HTMLElement, [...(this.simple ? this.moreTools(chain) : []), ...this.structureMenu(), "-", { label: this.simple ? "Show all tools" : "Show fewer tools", action: () => this.switchTools() }]));
+    if (!this.simple) {
+      this.el("span", "ce-sep ce-hide-narrow", top);
+      this.btn(top, "zoomOut", "Zoom out", () => this.zoomBy(1 / 1.25)).classList.add("ce-hide-narrow");
+      this.btn(top, "fit", "Fit to view (Ctrl+0)", () => this.fit());
+      this.btn(top, "zoomIn", "Zoom in", () => this.zoomBy(1.25)).classList.add("ce-hide-narrow");
+    } else this.btn(top, "fit", "Fit to view (Ctrl+0)", () => this.fit());
+    this.el("span", "ce-spacer", top);
+    this.importInput = this.el("input", "ce-import", top);
+    this.importInput.placeholder = this.opts.resolveName ? "SMILES / name…" : "SMILES / Molfile…";
+    this.importInput.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); void this.importText(this.importInput.value); }
+      if (e.key === "Escape") { this.importInput.value = ""; this.focus(); }
+    });
+    this.btn(top, "open", "Add structure: from the text box, or open a file (MOL, SDF, RXN, CDXML, KET, SMI, SVG)", () => {
+      if (this.importInput.value.trim()) void this.importText(this.importInput.value); else this.fileInput.click();
+    });
+    this.btn(top, "download", "Copy / export (SMILES, Molfile, CDXML, SVG, PNG…)", (e) => this.showMenuAt(e.currentTarget as HTMLElement, this.exportMenu()));
+    if (!this.simple) {
+      const an = this.btn(top, "sigma", "Analysis: formula, exact mass, m/z, elemental analysis", () => this.toggleAnalysis());
+      an.classList.toggle("ce-on", this.analysisOn);
+      this.toolBtns.set("analysis", an);
+      this.btn(top, "help", "Shortcuts & help (?)", (e) => this.showHelp(e));
+    }
+
+    // second bar: elements & labels (ChemWindow-style style bar)
+    const sub = this.el("div", "ce-sub", this.barsEl);
+    for (const el of this.simple ? ["C", "N", "O", "S", "F", "Cl", "Br"] : ["C", "H", "N", "O", "S", "P", "F", "Cl", "Br", "I"]) {
+      const b = this.btn(sub, "", `${el} — click atoms to set, or hover an atom and press ${Object.keys(ELEMENT_KEYS).find((k) => ELEMENT_KEYS[k] === el)?.toUpperCase() ?? el}`, () => this.setTool({ k: "atom", el }), el);
+      b.classList.add(`ce-el-${el}`, "ce-elbtn");
+      this.toolBtns.set("atom:" + el, b);
+    }
+    const pt = this.btn(sub, "table", "Periodic table", () => this.showPeriodicTable(pt));
+    this.toolBtns.set("atom:other", pt);
+    const lb = this.btn(sub, "", "Label / abbreviation (OMe, Boc, Ph…)", () => this.showLabelPop(lb), "Abc");
+    lb.classList.add("ce-elbtn");
+    this.toolBtns.set("atom:label", lb);
+    if (this.simple) for (const v of charge) this.group(sub, v.key, [v]);
+    this.el("span", "ce-sep", sub);
+    this.hintEl = this.el("span", "ce-hint", sub);
+
+  }
+
+  private moreTools(chain: Variant[]): MenuEntry[] {
+    return [
+      { label: "Chain: drag to draw", shortcut: "C", action: () => this.setTool(chain[0].tool) },
+      { label: "Flip horizontal", action: () => this.flip(true) },
+      { label: "Flip vertical", action: () => this.flip(false) },
+      { label: this.analysisOn ? "Hide analysis" : "Analysis: formula, exact mass, m/z", action: () => this.toggleAnalysis() },
+      { label: "Shortcuts and help", shortcut: "?", action: () => this.showHelp(null) },
+      "-",
+    ];
+  }
+
+  private switchTools() {
+    const typed = this.importInput.value;
+    this.simple = !this.simple;
+    this.closePop();
+    this.buildBars();
+    this.importInput.value = typed;
+    this.setTool(this.tool);
+    this.undoBtn.disabled = !this.undoStack.length; this.redoBtn.disabled = !this.redoStack.length;
+    this.opts.onSimpleTools?.(this.simple);
+    this.focus();
+  }
+
   private group(parent: HTMLElement, id: string, variants: Variant[]) {
     const b = this.el("button", "ce-btn ce-tool", parent);
     b.type = "button";
@@ -371,7 +446,7 @@ export class ChemEditor {
           let svg = "";
           try { svg = renderSVG(parseAny(v.thumb), { bondLength: 11, padding: 2, maxWidth: 64, maxHeight: 46, colorAtoms: true }); } catch { /* */ }
           appendSvg(this.el("span", "ce-thumb", b), svg);
-          this.el("span", "ce-thumb-l", b).textContent = v.title.replace(" template", "");
+          this.el("span", "ce-thumb-l", b).textContent = v.title.split(" (")[0].replace(" template", "");
         } else { appendSvg(b, ICONS[v.icon] ?? ""); this.el("span", "ce-fly-l", b).textContent = v.title.split(" (")[0].split(" —")[0]; }
         b.addEventListener("click", () => { g.cur = i; this.setTool(v.tool); this.closePop(); this.focus(); });
       });
@@ -393,7 +468,7 @@ export class ChemEditor {
       if (idx >= 0) { g.cur = idx; g.paint?.(); }
       g.btn.classList.toggle("ce-on", idx >= 0);
     }
-    for (const [k, b] of this.toolBtns) if (k.startsWith("atom:")) b.classList.toggle("ce-on", k === key || (key === "atom:other" && k === "atom:other"));
+    for (const [k, b] of this.toolBtns) if (k.startsWith("atom:")) b.classList.toggle("ce-on", k === key || (k === "atom:other" && t.k === "atom" && !t.label && !this.toolBtns.has(key)));
     const lb = this.toolBtns.get("atom:label");
     if (lb) { clearEl(lb); this.el("span", "", lb).textContent = t.k === "atom" && t.label ? t.label : "Abc"; }
     const ob = this.toolBtns.get("atom:other");
@@ -550,9 +625,8 @@ export class ChemEditor {
     // every drawing tool (templates stay in their own flyout)
     const tools = row("ce-qp-tools");
     const cur = toolKey(this.tool);
-    for (const [name, g] of this.groups) {
-      if (name === "tmpl") continue;
-      for (const v of g.variants) chip(tools, "", v.title, () => this.setTool(v.tool), { icon: v.icon, on: v.key === cur });
+    for (const g of this.groups.values()) {
+      for (const v of g.variants) if (!v.key.startsWith("tmpl:")) chip(tools, "", v.title, () => this.setTool(v.tool), { icon: v.icon, on: v.key === cur });
     }
     chip(tools, "", "Element tool: pick from the periodic table", () => this.showPeriodicTable(null, undefined, at), { icon: "table" });
     return box;
@@ -949,9 +1023,9 @@ export class ChemEditor {
   /** Every tool, template and command by name (for the host's command search). */
   commands(): Array<{ group: string; label: string; hint?: string; run: () => void }> {
     const out: Array<{ group: string; label: string; hint?: string; run: () => void }> = [];
-    for (const [id, g] of this.groups) for (const v of g.variants) {
+    for (const g of this.groups.values()) for (const v of g.variants) {
       const key = /\(([^)]{1,8})\)/.exec(v.title)?.[1];
-      out.push({ group: id === "tmpl" ? "Template" : "Tool", label: v.title.split(" (")[0].split(" —")[0].replace(" template", ""), hint: key, run: () => { this.setTool(v.tool); this.focus(); } });
+      out.push({ group: v.key.startsWith("tmpl:") ? "Template" : "Tool", label: v.title.split(" (")[0].split(" —")[0].replace(" template", ""), hint: key, run: () => { this.setTool(v.tool); this.focus(); } });
     }
     const walk = (items: MenuEntry[], pre: string) => {
       for (const it of items) {

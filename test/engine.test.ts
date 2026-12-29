@@ -1,4 +1,15 @@
 import { parseAny, docToSmiles, docToMolfile, computeProperties, parseMolfile, isSubstructure, smilesToDoc, writeRxn, writeSdf, parseSdf, writeCdxml, writeKet, contractAbbreviations, detectFormat } from "../src/chem/index";
+import { explainEln, explainMarkdown } from "../src/chem/explain";
+import { blockId, blocksOf, locate, replaceBlock } from "../src/chem/block";
+import { reseal, sealOf, sealState } from "../src/chem/elnlock";
+import { sha256Now } from "../src/chem/sha256";
+import { due, stampOf, surplus } from "../src/chem/backupplan";
+import { createHash } from "node:crypto";
+import { describeRequest } from "../src/chem/sent";
+import { crc32, writeElnFile } from "../src/chem/elnfile";
+import { zipEntries } from "../src/spec/mnova";
+import { writeFileSync } from "node:fs";
+import type { ElnCompound, ElnData } from "../src/chem/eln";
 import { isotopeLabel } from "../src/chem/formats";
 import { renderSVG } from "../src/render/svg";
 import { parseCdxml } from "../src/chem/formats";
@@ -21,11 +32,12 @@ import { parseLabQuery, matchTarget, hillFormula } from "../src/chem/search";
 import { expandLink, linkUsable } from "../src/chem/context";
 import { parseJcamp } from "../src/attach/jcamp";
 import { readDelimited } from "../src/attach/xlsx";
-import { setJournalStyle } from "../src/chem/journals";
+import { JOURNAL_STYLES, setJournalStyle } from "../src/chem/journals";
+import { inlineAt, inlineText } from "../src/chem/inline";
 
 import { checkDrawing } from "../src/chem/check";
 import { drawingsInOffice, inflateHere } from "../src/chem/office";
-import { deflateRawSync, deflateSync, gzipSync } from "node:zlib";
+import { deflateRawSync, deflateSync, gzipSync, inflateRawSync } from "node:zlib";
 import { arrange } from "../src/chem/align";
 import { docBBox, components, newId } from "../src/chem/model";
 import { issueUrl, reportTitle, scrubPaths } from "../src/chem/report";
@@ -554,6 +566,14 @@ const CDX = `<?xml version="1.0" encoding="UTF-8" ?>
   eq("cdx reads from the document object", [d.atoms.length, d.bonds.length, d.atoms.map((a) => a.el).join(","), d.style?.bondLength], [2, 1, "C,O", 30]);
 }
 
+// structures in a line of text
+{
+  const P = "$smiles=", l = "from $smiles=CCO and `$smiles=c1ccccc1` here";
+  eq("inline: under the cursor", [inlineAt(l, 14, P)?.smiles, inlineAt(l, 30, P)?.smiles, inlineAt(l, 1, P), inlineAt(l, l.length, P, true)], ["CCO", "c1ccccc1", null, null]);
+  eq("inline: the only one of the line", inlineAt("a $smiles=CC b", 0, P, true)?.smiles, "CC");
+  eq("inline: spaces around", [inlineText("ab cd", 2, P, "CC"), inlineText("ab ", 3, P, "CC"), inlineText("", 0, P, "CC\n"), inlineText("abcd", 2, P, "CC")], [" $smiles=CC", "$smiles=CC ", "$smiles=CC ", " $smiles=CC "]);
+}
+
 // journal drawing styles (ChemDraw style sheets)
 {
   const d = parseAny("CC(=O)Oc1ccccc1C(=O)O");
@@ -563,6 +583,11 @@ const CDX = `<?xml version="1.0" encoding="UTF-8" ?>
   eq("RSC CDXML header", /BondLength="12.19" LineWidth="0.45" BoldWidth="1.59" HashSpacing="1.76" MarginWidth="1.25" BondSpacing="20"/.test(writeCdxml(d)), true);
   eq("RSC changes the drawing", renderSVG(d, { bondLength: 30 }) !== acsSvg, true);
   eq("RSC CDXML still parses", parseCdxml(writeCdxml(d)).atoms.length, d.atoms.length);
+  for (const [id, j] of Object.entries(JOURNAL_STYLES)) {
+    setJournalStyle(id);
+    const x = writeCdxml(d), n = (k: string) => +(new RegExp(`${k}="([\\d.]+)"`).exec(x)?.[1] ?? 0);
+    eq(`style ${id}: CDXML has its values`, [Math.abs(n("BondLength") - j.style.bondLength) < 0.01, Math.abs(n("LineWidth") - j.style.lineWidth) < 0.01, Math.abs(n("BoldWidth") - j.style.boldWidth) < 0.01, parseCdxml(x).bonds.length], [true, true, true, d.bonds.length]);
+  }
   setJournalStyle("nonsense");
   eq("unknown style falls back to ACS", renderSVG(d, { bondLength: 30 }), acsSvg);
 }
@@ -916,7 +941,101 @@ async function listTests(): Promise<void> {
   eq("NaH keeps its hydrogen in KET", docToSmiles(parseAny(writeKet(smilesToDoc("[NaH]")), "ket")), "[NaH]");
 }
 
-void officeTests().catch((e) => { fails++; console.log("FAIL office", e); }).then(listTests).catch((e) => { fails++; console.log("FAIL lists", e); }).then(() => {
+// --- "Show the calculation": the second calculation must agree with the table, in every way of entering amounts
+{
+  const base: ElnCompound = { name: "A", smiles: "OB(O)c1ccccc1" };
+  const lims: ElnCompound[] = [{ mmol: 2 }, { mass: 122, purity: 97 }, { volume: 1.5, molarity: 1.6 }, { volume: 0.4, density: 1.2, purity: 95, eq: 2 }, { eq: 1.5, mass: 80 }, { mw: 130, mass: 50 }, { smiles: "[2H]C([2H])([2H])O", mass: 40 }];
+  let n = 0, bad = 0;
+  for (const l of lims) for (const iso of [{ mass_isolated: 150, purity: 98 }, { mmol_isolated: 0.7 }, { yield: 81 }, {}]) {
+    const d: ElnData = { reactants: [{ ...base, ...l, is_limiting: true }, { smiles: "Brc1ccccc1", eq: 1.2, density: 1.49 }, { name: "Pd", role: "catalyst", mw: 1155.6, eq: 0.03 }, { name: "base", role: "reagent", eq: 2, molarity: 2, mw: 138.2 }, { name: "THF", role: "solvent", volume: 5 }, { name: "water", role: "solvent", volume: 1 }], products: [{ smiles: "c1ccc(-c2ccccc2)cc1", ...iso }] };
+    const x = explainEln(d, calculateEln(d)).flatMap((g) => g.steps); n += x.length; bad += x.filter((s) => !s.ok || !isFinite(s.value)).length;
+  }
+  eq("explained numbers agree with the table", [n > 400, bad], [true, 0]);
+  const d: ElnData = { reactants: [{ name: "Aspirin", smiles: "CC(=O)Oc1ccccc1C(=O)O", mass: 180.159 }] }, c = calculateEln(d), md = explainMarkdown(explainEln(d, c), "T");
+  eq("mass is explained by its atoms", md.includes("9 × 12.011 (C) + 8 × 1.008 (H) + 4 × 15.999 (O)") && md.includes("180.159 mg / 180.159 g/mol"), true);
+  c.rows[0].mass = 5; eq("a difference is shown", explainEln(d, c).flatMap((g) => g.steps).filter((s) => !s.ok).map((s) => s.what), ["Mass"]);
+}
+
+// --- what was sent online, in words
+{
+  const pc = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/", e = encodeURIComponent;
+  const w = (url: string, o = {}) => { const r = describeRequest(url, o); return [r.why, r.what]; };
+  eq("sent: name", w(`${pc}name/${e("4-methoxyphenol")}/property/SMILES/TXT`), ["Structure for a name", "4-methoxyphenol"]);
+  eq("sent: OPSIN", w(`https://opsin.ch.cam.ac.uk/opsin/${e("2-chloro/x")}.smi`), ["Structure for a name", "2-chloro/x"]);
+  eq("sent: structure", w(`${pc}smiles/${e("C/C=C/C#N")}/property/IUPACName/JSON`), ["Name of a structure", "C/C=C/C#N"]);
+  eq("sent: in the body", w(`${pc}smiles/synonyms/JSON`, { body: "smiles=" + e("[Na+].[Cl-]") }), ["CAS number", "[Na+].[Cl-]"]);
+  eq("sent: hazard", w(`https://pubchem.ncbi.nlm.nih.gov/rest/pug_view/data/compound/702/JSON?heading=GHS+Classification`), ["Hazard symbols", "702"]);
+  eq("sent: page", w(`https://pubchem.ncbi.nlm.nih.gov/#query=${e("CCO")}`, { browser: true }), ["Page opened in the browser", "/#query=CCO"]);
+  eq("sent: unknown is shown whole", w("https://example.org/a?b=c d"), ["Other", "/a?b=c d"]);
+}
+
+// ---- locked text and its checksum, backups
+{
+  const node = (t: string) => createHash("sha256").update(t, "utf8").digest("hex");
+  let bad = 0; for (let n = 0; n < 300; n++) { const t = "aé反\n".repeat(n).slice(0, n); if (sha256Now(t) !== node(t)) bad++; }
+  eq("SHA-256 agrees with Node", [bad, sha256Now("x".repeat(1e6)) === node("x".repeat(1e6))], [0, true]);
+  const F = "```", open = `---\nstatus: Running\n---\n\n${F}eln\ncode: $& A\nreactants:\n  - mass: 1\n${F}\n\n## Experimental\nstep\n\n## Analytical Data\nnmr\n\n## Conclusion\nend\n`;
+  const now = open.replace("  - mass: 1\n", "  - mass: 1\nlocked: true\nchanges:\n  - 2026-01-01 locked\n"), t = reseal(now, open);
+  eq("seal: set once", [/^seal: [0-9a-f]{64}$/m.test(t), t.replace(/^seal:.*\n/m, "") === now, sealState(t), sealState(now), sealState(open)], [true, true, "ok", null, null]);
+  const st = (a: string, b: string) => { const x = t.replace(a, () => b); return x === t ? "same" : sealState(x); };
+  eq("seal: open parts, properties, empty lines", [st("nmr", "nmr 2"), st("end", "done"), st("status: Running", "status: Completed\ntags: [x]"), st("step\n", "step  \n\n\n"), sealState(t.replace(/\n/g, "\r\n"))], ["ok", "ok", "ok", "ok", "ok"]);
+  eq("seal: locked parts", [st("step", "stop"), st("mass: 1", "mass: 2"), st("2026-01-01 locked", "2025-01-01 locked"), st("code: $& A", "code: $& B"), st("## Experimental", "## Experiment"), st("## Analytical Data\n", "new\n## Analytical Data\n")], Array(6).fill("changed"));
+  const log = (x: string) => x.replace("  - 2026-01-01 locked\n", "  - 2026-01-01 locked\n  - final record\n");
+  eq("seal: renewed by ChemEdit, a broken one stays broken", [sealState(reseal(log(t), t)), sealState(reseal(log(t.replace("step", "stop")), t.replace("step", "stop"))), reseal(log(now), now) === log(now), sealOf(open)], ["ok", "changed", true, null]);
+  const at = (d: string, h = 9) => new Date(`${d}T${String(h).padStart(2, "0")}:00:00`).getTime(), nm = (d: string) => `ChemEdit backup ${d} 0900.eln`;
+  eq("backup: due", [due("day", null, 1, 2), due("day", null, 0, 2), due("day", at("2026-12-01"), at("2026-12-01", 10), at("2026-12-01", 23)), due("day", at("2026-12-01", 23), at("2026-12-02", 1), at("2026-12-02", 2)), due("day", at("2026-12-01"), at("2026-11-30"), at("2026-12-09")), due("week", at("2026-12-01"), at("2026-12-02"), at("2026-12-07")), due("week", at("2026-12-01"), at("2026-12-02"), at("2026-12-08"))], [true, false, false, true, false, false, true]);
+  eq("backup: only old backups go", surplus(["mine.eln", nm("2026-12-03"), nm("2026-12-01"), "ChemEdit backup old.eln", nm("2026-12-02")], 2), [nm("2026-12-01")]);
+  eq("backup: name", [stampOf(nm("2026-12-03")), stampOf("ChemEdit backup 2026-12-03 0900_1.eln") === at("2026-12-03"), stampOf("x.eln")], [at("2026-12-03"), true, null]);
+}
+
+// ---- a change must reach its own block, or nothing, however the note changed meanwhile
+{
+  const F = "```", eln = (c: string) => `${F}eln\ncode: ${c}\nreactants:\n  - name: A\n    mass: 1\n${F}`;
+  const at = (text: string, n = 0) => { const b = blocksOf(text)[n]; return { text, lineStart: b.start, lineEnd: b.end }; };
+  const drawn = `# Title\n${eln("X1")}\n\n## Notes\ntext\n${eln("X2")}\n`;
+  const put = (now: string, a = at(drawn), src?: string, last?: string) => { const b = locate(now, a, src, last); return b ? replaceBlock(now, b, { body: "NEW" }) : null; };
+  eq("block: same place", put(drawn), drawn.replace(eln("X1"), `${F}eln\nNEW\n${F}`));
+  eq("block: text added above", put("one\ntwo\n" + drawn), "one\ntwo\n" + drawn.replace(eln("X1"), `${F}eln\nNEW\n${F}`));
+  eq("block: changed elsewhere, nothing written", [put(drawn.replace("mass: 1", "mass: 2")), put("deleted"), put("")], [null, null, null]);
+  eq("block: drawn from older text", locate(drawn, at(drawn), "code: OLD"), null);
+  eq("block: second click before it is drawn again", put(put(drawn)!, at(drawn), "code: X1", blockId({ open: F + "eln", body: "NEW" })), put(drawn));
+  const twice = `${eln("X")}\n${eln("X")}\n`;
+  eq("block: twice, the right one", put(twice, at(twice, 1)), `${eln("X")}\n${F}eln\nNEW\n${F}\n`);
+  eq("block: twice and moved, nothing written", put(`${eln("X")}\n${twice}`, at(twice, 1)), null);
+  const quote = `> [!note]- Exp\n> ${eln("Q").split("\n").join("\n> ")}\n\nafter`;
+  eq("block: in a callout", put(quote, { text: quote, lineStart: 0, lineEnd: 7 }, eln("Q").split("\n").slice(1, -1).join("\n")), `> [!note]- Exp\n> ${F}eln\n> NEW\n> ${F}\n\nafter`);
+  const crlf = drawn.replace(/\n/g, "\r\n");
+  eq("block: Windows line ends stay", put(crlf), put(drawn)!.replace(/\n/g, "\r\n"));
+  eq("block: not closed", put(`a\n${F}eln\ncode: Z`, at(`a\n${F}eln\ncode: Z`)), `a\n${F}eln\nNEW\n${F}`);
+  // random edits around the block: every other line stays as it was, or nothing is written at all
+  let seed = 7; const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  let bad = 0, wrote = 0;
+  for (let k = 0; k < 5000; k++) {
+    const L = drawn.split("\n");
+    for (let e = rnd(4); e >= 0; e--) { const i = rnd(L.length); if (rnd(2)) L.splice(i, 0, ["new", F, "> q", "", eln("X" + rnd(4))][rnd(5)]); else L.splice(i, 1); }
+    const now = L.join("\n"), b = locate(now, at(drawn));
+    if (!b) continue;
+    wrote++;
+    const N = now.split("\n"), out = replaceBlock(now, b, { body: "NEW" }).split("\n");
+    if (b.body.trim() !== blocksOf(drawn)[0].body.trim() && blockId(b) !== blockId(blocksOf(drawn)[0])) bad++;
+    else if (out.slice(0, b.start + 1).join() !== N.slice(0, b.start + 1).join() || (b.end < N.length && out.slice(b.start + 2).join() !== N.slice(b.end).join())) bad++;
+  }
+  eq("block: 5000 random changes", [bad, wrote > 500], [0, true]);
+}
+
+async function openExportTests() {
+  eq("CRC-32", crc32(new TextEncoder().encode("123456789")), 0xcbf43926);
+  const t = (s: string) => new TextEncoder().encode(s), item = (id: string) => ({ id, name: `${id} · Suzuki`, html: "<p>5 &lt; 6 µL</p>", created: new Date(2026, 11, 1, 9), modified: new Date(2026, 11, 2, 9), keywords: ["cross, coupling", "Completed"], values: [{ id: "reagents.0.mass", name: "A: mass", value: 122.5, unit: "mg" }, { id: "status", name: "status", value: "Completed" }],
+    files: [{ name: `${id}.md`, data: t("# note\n".repeat(200)), type: "text/markdown" }, { name: "Photo 1.jpg", data: Uint8Array.from([255, 216, 1, 2]), type: "image/jpeg" }, { name: "photo 1.jpg", data: t("other"), type: "image/jpeg" }, { name: "反応 ü.csv", data: t("a,b"), type: "text/csv" }] });
+  const z = await writeElnFile("Test export 2026-12-29.eln", [item("EXP-001"), item("EXP-002"), item("EXP-002")], { author: "Ada Example", program: "ChemEdit Universal", version: "1.5.0", url: "https://github.com/ruzx/ChemEdit-Universal" });
+  const buf = z.buffer.slice(z.byteOffset, z.byteOffset + z.length) as ArrayBuffer, es = zipEntries(buf), names = es.map((e) => e.name);
+  eq("eln: files", [names.length, names[0], names.includes("Test export 2026-12-29.eln/EXP-002 (2)/photo 1 (2).jpg")], [13, "Test export 2026-12-29.eln/ro-crate-metadata.json", true]);
+  const meta = JSON.parse((es[0].method === 8 ? inflateRawSync(z.subarray(es[0].offset, es[0].offset + es[0].csize)) : Buffer.from(z.subarray(es[0].offset, es[0].offset + es[0].csize))).toString("utf8")) as { "@graph": Array<Record<string, unknown>> }, ids = meta["@graph"].map((x) => x["@id"]);
+  eq("eln: every id once, every file described", [new Set(ids).size === ids.length, names.slice(1).every((n) => ids.includes("./" + n.split("/").slice(1).join("/")))], [true, true]);
+  if (process.env.ELN_OUT) writeFileSync(process.env.ELN_OUT, z);
+}
+
+void openExportTests().catch((e) => { fails++; console.log("FAIL open export", e); }).then(officeTests).catch((e) => { fails++; console.log("FAIL office", e); }).then(listTests).catch((e) => { fails++; console.log("FAIL lists", e); }).then(() => {
   console.log(fails ? `\n${fails} FAILURES` : "\nALL OK");
   process.exit(fails ? 1 : 0);
 });

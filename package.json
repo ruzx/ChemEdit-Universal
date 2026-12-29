@@ -1,14 +1,14 @@
 {
   "name": "chemedit-universal",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Chemical structure editor and lab workspace (ELN, inventory, LIMS) for Obsidian",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "tsc --noEmit && node esbuild.config.mjs production",
-    "build:offline": "tsc --noEmit -p tsconfig.offline.json && node esbuild.config.mjs production",
+    "build": "node tools/compat-check.mjs && tsc --noEmit && node esbuild.config.mjs production",
+    "build:offline": "node tools/compat-check.mjs && tsc --noEmit -p tsconfig.offline.json && node esbuild.config.mjs production",
     "viewer": "node tools/share-viewer/build.mjs",
-    "test": "esbuild test/engine.test.ts --bundle --platform=node --outfile=test/.engine.test.js && node test/.engine.test.js"
+    "test": "node src/plugin/net-check.mjs src && esbuild test/engine.test.ts --bundle --platform=node --outfile=test/.engine.test.js && node test/.engine.test.js"
   },
   "keywords": [
     "obsidian",
@@ -20,6 +20,7 @@
   "author": "Ruzal Sitdikov",
   "license": "GPL-3.0-or-later",
   "devDependencies": {
+    "@codemirror/state": "6.7.6",
     "@types/node": "22.20.8",
     "esbuild": "0.28.2",
     "obsidian": "1.16.0",

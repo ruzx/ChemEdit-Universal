@@ -18,6 +18,8 @@ export interface EditorResult {
 
 export interface EditorModalOptions {
   pngScale?: number;
+  simpleTools?: boolean;
+  onSimpleTools?: (simple: boolean) => void;
   title?: string;
   saveLabel?: string;
   colorAtoms?: boolean;
@@ -63,6 +65,8 @@ export class ChemEditorModal extends Modal {
       initial: this.initial ?? undefined,
       colorAtoms: this.o.colorAtoms,
       pngScale: this.o.pngScale,
+      simpleTools: this.o.simpleTools,
+      onSimpleTools: this.o.onSimpleTools,
       readClipboard: async (e) => (await readClip(e)).doc ?? null,
       resolveName: this.o.resolveName,
       saveFile: this.o.saveFile,

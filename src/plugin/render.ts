@@ -1,8 +1,11 @@
 // Rendering of structures inside notes + interactions (double-click edit, hover toolbar, context menu).
 import { Component, MarkdownPostProcessorContext, Menu, Notice, TFile, setIcon } from "obsidian";
+import { openOnline } from "./net";
 import type ChemEditPlugin from "./main";
 import { ChemDoc, isEmpty } from "../chem/model";
 import { parseAny, docToSmiles, docToMolfile, docToNative, computeProperties, serialize } from "../chem/index";
+import { parseIdcode } from "../chem/idcode";
+import { changeBlock } from "./blockopts";
 import { EditorResult } from "./modal";
 import { setSvg, setRich } from "../render/dom";
 import { errMsg } from "../chem/util";
@@ -32,7 +35,7 @@ export class StructureView {
   /** Render a document into a container; returns the wrapper element. */
   mount(container: HTMLElement, doc: ChemDoc, opts: { inline?: boolean; height?: number; onEdit?: () => void; source?: () => string; menuExtras?: (m: Menu) => void } = {}): HTMLElement {
     const s = this.plugin.settings;
-    const wrap = container.createDiv({ cls: opts.inline ? "chemedit-inline" : "chemedit-block" });
+    const wrap = container.createDiv({ cls: opts.inline ? "chemedit-inline" : `chemedit-block ${s.drawingPosition === "center" ? "is-center" : "is-left"}` });
     const svg = this.plugin.svgFor(doc, opts.inline ? { maxHeight: opts.height ?? s.inlineHeight, padding: 2 } : {});
     const fig = wrap.createDiv({ cls: "chemedit-figure" });
     setSvg(fig, svg);
@@ -84,7 +87,7 @@ export class StructureView {
       const f = await this.plugin.saveSvgFile(doc);
       if (f) { await navigator.clipboard.writeText(`![[${f.path}]]`); new Notice(`Saved ${f.path} (link copied)`); }
     }));
-    m.addItem((i) => i.setTitle("Search PubChem").setIcon("globe").onClick(() => window.open(`https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(docToSmiles(doc))}`)));
+    m.addItem((i) => i.setTitle("Search PubChem").setIcon("globe").onClick(() => openOnline(`https://pubchem.ncbi.nlm.nih.gov/#query=${encodeURIComponent(docToSmiles(doc))}`)));
   }
 
   async copy(text: string, msg: string) {
@@ -123,6 +126,30 @@ export class StructureView {
     });
   }
 
+  /** Blocks of ChemEdit Universal 1.0.x that notes may still hold: ```sdf, ```idcode and ```chemprops (structure with its properties). */
+  async oldBlock(tag: string, source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) {
+    const src = source.trim();
+    let doc: ChemDoc;
+    try {
+      if (tag === "sdf") doc = parseAny(src, "sdf");
+      else if (tag === "idcode") doc = parseIdcode(src);
+      else { try { doc = parseAny(src, "smiles"); } catch { doc = parseIdcode(src); } }
+    } catch (e) { el.createDiv({ cls: "chemedit-error", text: `⚠ ${errMsg(e)}` }); return; }
+    // an .sdf block with several records would lose them when it is saved, so it is only shown
+    const only = tag !== "sdf" || src.split(/^\$\$\$\$/m).filter((x) => x.trim()).length < 2;
+    this.mount(el, doc, { onEdit: only ? () => this.plugin.openEditor(doc, async (r) => {
+      if (tag !== "chemprops") { await this.writeBack(el, ctx, tag === "sdf" ? "mol" : "smiles", r); return; }
+      if (!(await changeBlock(this.plugin.app, el, ctx, undefined, () => ({ body: r.smiles })))) await this.copy(r.smiles, "The note changed while you were drawing, so nothing was written. The drawing was copied to the clipboard.");
+    }, { title: "Edit structure" }) : undefined });
+    const p = tag === "chemprops" ? computeProperties(doc, doc.arrows.length ? "products" : "all") : null;
+    if (p) {
+      const cap = el.createDiv({ cls: "chemedit-caption" });
+      setRich(cap, p.formulaHtml);
+      cap.appendText(` · ${p.mw.toFixed(2)} g/mol · `);
+      cap.createSpan({ text: `Exact mass: ${p.exactMass.toFixed(4)}` });
+    }
+  }
+
   /** Replace the code block that produced `el` with new content. */
   async writeBack(el: HTMLElement, ctx: MarkdownPostProcessorContext, lang: BlockLang, r: EditorResult) {
     const info = ctx.getSectionInfo(el);
@@ -133,16 +160,14 @@ export class StructureView {
       new Notice("Couldn't locate the block in the note (embedded?). Result copied to clipboard.");
       return;
     }
-    await this.plugin.app.vault.process(file, (data) => {
-      const lines = data.split("\n");
-      const open = lines[info.lineStart] ?? "";
-      const m = /^(\s*(?:>\s*)*)(`{3,}|~{3,})\s*([\w-]*)(.*)$/.exec(open);
-      if (!m) return data;
-      const [, prefix, fence, , rest] = m;
-      const body = out.content.split("\n").map((l) => prefix + l);
-      lines.splice(info.lineStart, info.lineEnd - info.lineStart + 1, `${prefix}${fence}${out.lang}${rest}`, ...body, `${prefix}${fence}`);
-      return lines.join("\n");
-    });
+    const ok = await changeBlock(this.plugin.app, el, ctx, undefined, (b) => ({
+      open: b.open.replace(/^(`{3,}|~{3,})\s*[\w-]*/, (_m: string, fence: string) => fence + out.lang), body: out.content,
+    }));
+    if (!ok) {
+      await navigator.clipboard.writeText(out.content);
+      new Notice("The note changed while you were drawing, so nothing was written. The drawing was copied to the clipboard.");
+      return;
+    }
     if (out.note) new Notice(out.note);
   }
 
@@ -197,7 +222,10 @@ export class StructureView {
         const prefix = this.plugin.settings.inlineSmilesPrefix;
         await this.plugin.app.vault.process(file, (data) => {
           const lines = data.split("\n");
-          for (let i = info.lineStart; i <= info.lineEnd; i++) {
+          // text above it may have been added or removed since: then the only other place counts
+          const all = lines.map((l, i) => (l.includes(prefix + smi) ? i : -1)).filter((i) => i >= 0);
+          const near = all.filter((i) => i >= info.lineStart && i <= info.lineEnd);
+          for (const i of near.length ? near : all.length === 1 ? all : []) {
             const idx = lines[i].indexOf(prefix + smi);
             if (idx >= 0) { lines[i] = lines[i].slice(0, idx) + prefix + r.smiles + lines[i].slice(idx + prefix.length + smi.length); break; }
           }
@@ -235,5 +263,11 @@ export class ChemFileEmbed extends Component {
         }, { title: `Edit ${this.file.name}` });
       },
     });
+    // an asked-for size is filled, also by a small molecule; the formula line stays inside it
+    const svg = this.containerEl.querySelector<SVGElement>(".chemedit-figure svg");
+    if (svg && (sz.width || sz.height)) {
+      const cap = sz.height && this.containerEl.querySelector(".chemedit-caption") ? 26 : 0;
+      svg.setCssStyles({ width: sz.width ? `${sz.width}px` : "auto", maxWidth: "100%", maxHeight: "none", height: sz.height ? `${Math.max(20, sz.height - cap)}px` : "auto" });
+    }
   }
 }

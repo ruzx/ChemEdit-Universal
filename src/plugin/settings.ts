@@ -1,4 +1,6 @@
+import { settingShown } from "./simple";
 import { App, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
+import { BACKUPS, backupIfDue, backupNow } from "./backup";
 import { languageChoices, obsidianLanguage, setLanguage, t } from "../i18n/i18n";
 import { JOURNAL_STYLES, setJournalStyle } from "../chem/journals";
 import { openFeedback } from "./feedback";
@@ -6,6 +8,7 @@ import { moveExperimentsToFolders, redrawNotes } from "./eln";
 import { fileInbox, askConfirm } from "./attachments";
 import { CHEM_PASTE, type ChemPaste } from "./clipboard";
 import { STAMP_SERVICES } from "../chem/timestamp";
+import { SentModal } from "./net";
 import type ChemEditPlugin from "./main";
 
 export type BlockFormat = "smiles" | "mol" | "chemedit" | "svg";
@@ -27,12 +30,18 @@ export interface ChemEditSettings {
   showFormula: boolean;
   svgFolder: string;
   svgInk: "black" | "currentColor";
+  /** short toolbar of the structure editor with the everyday tools */
+  editorSimple: boolean;
   nameLookup: boolean;
   enableCanvasBridge: boolean;
   enableExcalidrawBridge: boolean;
   enableFileView: boolean;
   /** drawing style for structures without their own ChemDraw style */
   journalStyle: string;
+  drawingPosition: "left" | "center";
+  /** only the everyday commands, menus and settings; on for new users */
+  simpleMode: boolean;
+  headerButton: boolean;
   /** structure files opened in a tab: "auto" saves every edit, "notChemDraw" asks for .cdxml/.cdx, "manual" asks for all */
   fileSave: "auto" | "notChemDraw" | "manual";
   /** settings migration marker: 2 = ChemDraw files no longer autosave by default */
@@ -65,6 +74,9 @@ export interface ChemEditSettings {
   elnRecord: boolean;
   recordStamp: string;
   recordStampUrl: string;
+  /** dated copies of all experiments (.eln) */
+  backupEvery: "off" | "day" | "week";
+  backupFolder: string;
   userName: string;
   labFolders: Record<string, string>;
   charMetrics: string;
@@ -89,11 +101,15 @@ export const DEFAULT_SETTINGS: ChemEditSettings = {
   showFormula: false,
   svgFolder: "Assets/Chemistry",
   svgInk: "black",
+  editorSimple: true,
   nameLookup: true,
   enableCanvasBridge: true,
   enableExcalidrawBridge: true,
   enableFileView: true,
   journalStyle: "acs1996",
+  drawingPosition: "left",
+  simpleMode: false,
+  headerButton: true,
   fileSave: "notChemDraw",
   fileSaveRev: 2,
   abbreviateInNotes: false,
@@ -115,6 +131,8 @@ export const DEFAULT_SETTINGS: ChemEditSettings = {
   elnRecord: true,
   recordStamp: "",
   recordStampUrl: "",
+  backupEvery: "off",
+  backupFolder: "",
   userName: "",
   labFolders: {},
   charMetrics: "hnmr, cnmr, hrms, ir, mp",
@@ -134,14 +152,17 @@ export class ChemEditSettingTab extends PluginSettingTab {
     const save = async () => { await this.plugin.saveSettings(); this.plugin.refreshAll(); };
     const head = (heading: string) => { groups.push({ heading, rows: [] }); };
     const row = (name: string, desc: string, draw?: Row["draw"]) => { groups[groups.length - 1].rows.push({ name, desc, draw }); };
+    row("Simple mode", "Shows only the everyday commands, menus, lab pages and settings. Turn it off to see everything. Your notes and data stay the same.", (x) => { x.addToggle((t) => t.setValue(s.simpleMode).onChange(async (v) => { await this.plugin.setSimple(v); this.redraw(); })); });
     row("Language", "Language of buttons, menus and messages. Notes, structures and data are never translated. Command names and icons follow after a restart of Obsidian.", (x) => { x.addDropdown((d) => { for (const [id, name] of Object.entries(languageChoices())) d.addOption(id, name); d.setValue(s.language).onChange(async (v) => { s.language = v; setLanguage(v, obsidianLanguage()); await save(); this.display(); }); }); });
-    row("How to draw", "Use the hexagon ribbon icon or the 'Insert chemical structure' command. Double-click any rendered structure to edit it. Code blocks: smiles, mol, chemedit, eln, eln-list.");
+    row("How to draw", "Click the hexagon at the top right of a note or use the 'Insert chemical structure' command. Double-click any rendered structure to edit it. Code blocks: smiles, mol, chemedit, eln, eln-list.");
     row("Insert new structures as", "SMILES is portable and readable; 'ChemEdit drawing' keeps your exact layout, arrows and text; SVG saves an image file with editable data inside.", (x) => { x.addDropdown((d) => d.addOptions({ smiles: "SMILES code block", chemedit: "ChemEdit drawing block (exact layout)", mol: "Molfile code block", svg: "SVG image file" }).setValue(s.newBlockFormat).onChange(async (v) => { s.newBlockFormat = v as BlockFormat; await save(); })); });
     row("Drawing style", "Line widths, wedges, hash and double-bond spacing of the journal style sheets. Used in notes, exports and CDXML for structures that do not come from a ChemDraw file; ChemDraw files keep their own style.", (x) => { x.addDropdown((d) => {
         for (const [id, j] of Object.entries(JOURNAL_STYLES)) d.addOption(id, j.label);
         d.setValue(s.journalStyle).onChange(async (v) => { s.journalStyle = v; setJournalStyle(v); await save(); });
       }); });
     row("Bond length (px)", "Drawing scale in notes (proportions follow the drawing style).", (x) => { x.addSlider((sl) => sl.setLimits(12, 40, 1).setValue(s.bondLength).onChange(async (v) => { s.bondLength = v; await save(); })); });
+    row("Position of drawings", "Where a drawing stands in a note.", (x) => { x.addDropdown((d) => d.addOptions({ left: "Left", center: "Centre" }).setValue(s.drawingPosition).onChange(async (v) => { s.drawingPosition = v as "left" | "center"; await save(); this.plugin.placeDrawings(); })); });
+    row("Draw button in notes", "A hexagon at the top right of every note. Useful when the left bar of Obsidian is hidden.", (x) => { x.addToggle((t) => t.setValue(s.headerButton).onChange(async (v) => { s.headerButton = v; await save(); this.plugin.updateHeaderButtons(); })); });
     row("Colour heteroatoms", "", (x) => { x.addToggle((t) => t.setValue(s.colorAtoms).onChange(async (v) => { s.colorAtoms = v; await save(); })); });
     row("Abbreviate common groups in notes", "Display OAc, CO₂Me, Boc, TBS, NO₂, CF₃… as labels (the stored structure is unchanged).", (x) => { x.addToggle((t) => t.setValue(s.abbreviateInNotes).onChange(async (v) => { s.abbreviateInNotes = v; await save(); })); });
     row("Show formula & MW under structures", "", (x) => { x.addToggle((t) => t.setValue(s.showFormula).onChange(async (v) => { s.showFormula = v; await save(); })); });
@@ -152,7 +173,9 @@ export class ChemEditSettingTab extends PluginSettingTab {
     row("SVG folder", "Where SVG structure files are created.", (x) => { x.addText((t) => t.setValue(s.svgFolder).onChange(async (v) => { s.svgFolder = v; await save(); })); });
     row("SVG ink colour", "'black' for publication-style files; 'currentColor' follows the theme when embedded inline.", (x) => { x.addDropdown((d) => d.addOptions({ black: "Black", currentColor: "Theme (currentColor)" }).setValue(s.svgInk).onChange(async (v) => { s.svgInk = v === "black" ? "black" : "currentColor"; await save(); })); });
     row("PNG export resolution", "Copy image / Save as PNG from the editor and spectra. 4× ≈ 300 dpi at journal size; 8× for posters.", (x) => { x.addDropdown((d) => d.addOptions({ "2": "2× (screen)", "4": "4× (≈300 dpi, default)", "6": "6× (≈450 dpi)", "8": "8× (≈600 dpi, posters)" }).setValue(String(s.pngScale ?? 4)).onChange(async (v) => { s.pngScale = +v; await save(); })); });
-    row("Online name lookup", "Resolve names (e.g. 'aspirin') via OPSIN / PubChem when typed into the editor's import box, and look up names for the Canvas and Excalidraw toolbars (Properties there sends the structure to PubChem to get its IUPAC name). Off: nothing is looked up.", (x) => { x.addToggle((t) => t.setValue(s.nameLookup).onChange(async (v) => { s.nameLookup = v; await save(); })); });
+    row("Simple editor toolbar", "Everyday tools with one click each; the rest is in the “…” menu, on the right-click panel and on the keyboard. Off: every tool has a button. You can also switch in the “…” menu of the editor.", (x) => { x.addToggle((t) => t.setValue(s.editorSimple).onChange(async (v) => { s.editorSimple = v; await save(); })); });
+    row("Online name lookup", "Structures for names, names for structures, CAS numbers and hazard symbols from OPSIN and PubChem, when you ask for them. The name or the structure is sent. Off: ChemEdit refuses every such request. Links that you click still open your browser.", (x) => { x.addToggle((t) => t.setValue(s.nameLookup).onChange(async (v) => { s.nameLookup = v; await save(); })); });
+    row("What was sent online", "Every request that ChemEdit made, with the time, the service and the text that was sent. The list stays on this device.", (x) => { x.addButton((b) => b.setButtonText("Show…").onClick(() => new SentModal(this.app).open())); });
     row("Paste from ChemDraw", "What Ctrl+V does in a note when a ChemDraw drawing is on the clipboard (desktop app). Choose “Do nothing special” to get the picture as before.", (x) => { x.addDropdown((d) => d.addOptions(CHEM_PASTE).setValue(s.chemPaste).onChange(async (v) => { s.chemPaste = v as ChemPaste; await save(); })); });
     head("ELN");
     row("Simple ELN", "For less on the screen: scheme, table, products and the everyday buttons (Step, Photo, TLC, Attach). New experiments start with a short note. “More” in an experiment shows the rest; nothing is deleted.", (x) => { x.addToggle((t) => t.setValue(s.elnSimple).onChange(async (v) => { s.elnSimple = v; await save(); redrawNotes(this.app); })); });
@@ -181,10 +204,13 @@ export class ChemEditSettingTab extends PluginSettingTab {
     row("Show the files of the experiment's folder", "Under the table: photos, TLC plates, spectra and other files that lie in the folder, with a button for those that are not in the note yet.", (x) => { x.addToggle((t) => t.setValue(s.elnShowFiles).onChange(async (v) => { s.elnShowFiles = v; await save(); })); });
     row("Show the procedure under the table", "An experimental paragraph whose names and amounts follow the table. Off: it is only hidden, text you wrote stays in the note.", (x) => { x.addToggle((t) => t.setValue(s.elnProcedure).onChange(async (v) => { s.elnProcedure = v; await save(); })); });
     row("New experiment template", "MBook lab-book layout (General Remarks → Conclusion), its electrochemistry variant, or the 1.x layout.", (x) => { x.addDropdown((d) => d.addOptions({ classic: "Lab book (MBook)", electro: "Lab book — electrochemistry", legacy: "Simple (1.x)" }).setValue(s.elnTemplate).onChange(async (v) => { s.elnTemplate = v === "electro" || v === "legacy" ? v : "classic"; await save(); })); });
-    row("Lock completed experiments", "Setting an experiment to Completed locks its table and text. Analytical data and the conclusion stay open, and Unlock asks for a reason. This prevents mistakes; it is not a certified record.", (x) => { x.addToggle((t) => t.setValue(s.elnLockCompleted).onChange(async (v) => { s.elnLockCompleted = v; await save(); })); });
+    row("Lock completed experiments", "Setting an experiment to Completed locks its table and text. Analytical data and the conclusion stay open, and Unlock asks for a reason. A checksum shows later if the locked text was changed outside ChemEdit. This prevents mistakes; it is not a certified record.", (x) => { x.addToggle((t) => t.setValue(s.elnLockCompleted).onChange(async (v) => { s.elnLockCompleted = v; await save(); })); });
     row("Final record (PDF)", "A button on completed experiments: one PDF with everything readable, the original note and files inside, and its checksum in the note.", (x) => { x.addToggle((t) => t.setValue(s.elnRecord).onChange(async (v) => { s.elnRecord = v; await save(); })); });
     row("Trusted time stamp for final records", "Shows that the record existed at that time (RFC 3161). Only the checksum is sent, never your data. For “Another service…” put its address in the box. In the EU, only the stamp of a qualified (eIDAS) service is presumed correct by law.", (x) => { x.addDropdown((d) => d.addOptions(STAMP_SERVICES).setValue(s.recordStamp).onChange(async (v) => { s.recordStamp = v; await save(); }))
       .addText((t) => t.setPlaceholder("https://…").setValue(s.recordStampUrl).onChange(async (v) => { s.recordStampUrl = v.trim(); await save(); })); });
+    row("Back up experiments", "A dated copy of all experiments with their files, in one .eln file (a ZIP that opens without ChemEdit). Made on a computer when an experiment has changed; the last 5 are kept, older ones go to the trash. The copies lie in this vault: for safety against a lost disk, sync or copy that folder to another place.", (x) => { x.addDropdown((d) => d.addOptions(BACKUPS).setValue(s.backupEvery).onChange(async (v) => { s.backupEvery = v === "day" || v === "week" ? v : "off"; await save(); void backupIfDue(this.plugin); }))
+      .addText((t) => t.setPlaceholder("ChemEdit backups").setValue(s.backupFolder).onChange(async (v) => { s.backupFolder = v.trim().replace(/^\/+|\/+$/g, ""); await save(); }))
+      .addButton((b) => b.setButtonText("Back up now").onClick(() => { void backupNow(this.plugin); })); });
     head("Synthesis plans");
     const pl = (s.plan ??= { ...DEFAULT_SETTINGS.plan });
     row("Skin", "Default look of every synthesis plan. A block's own skin: line, or the view panel, still wins.", (x) => { x.addDropdown((d) => d.addOptions({ auto: "Obsidian (follows the theme)", paper: "Paper", dark: "Night (dark)", blueprint: "Blueprint", chalk: "Chalkboard", print: "Print (black on white)" }).setValue(pl.skin).onChange(async (v) => { pl.skin = v; await save(); })); });
@@ -205,8 +231,12 @@ export class ChemEditSettingTab extends PluginSettingTab {
     row("Excalidraw toolbar", "", (x) => { x.addToggle((t) => t.setValue(s.enableExcalidrawBridge).onChange(async (v) => { s.enableExcalidrawBridge = v; await save(); })); });
     row("Open .mol / .chemedit files in the editor", "", (x) => { x.addToggle((t) => t.setValue(s.enableFileView).onChange(async (v) => { s.enableFileView = v; await save(); })); });
     row("Saving structure files", "When a .cdxml, .mol, .chemedit… file is open in a tab. Without autosave, edits are kept until you press Ctrl/⌘+S or the save button; the tab shows ● while there are unsaved changes.", (x) => { x.addDropdown((d) => d.addOptions({ auto: "Save every change automatically", notChemDraw: "Automatically, except ChemDraw files (.cdxml, .cdx): save those with Ctrl/⌘+S", manual: "Only when I save (Ctrl/⌘+S)" }).setValue(s.fileSave ?? "notChemDraw").onChange(async (v) => { s.fileSave = v as ChemEditSettings["fileSave"]; await save(); })); });
-    return groups;
+    for (const g of groups) g.rows = g.rows.filter((r) => settingShown(this.plugin, r.name));
+    return groups.filter((g) => g.rows.length);
   }
+
+  /** After a switch that changes which settings there are. */
+  private redraw() { const tab = this as unknown as { update?: () => void }; if (typeof tab.update === "function") tab.update(); else this.display(); }
 
   /** Obsidian before 1.13. */
   display(): void {

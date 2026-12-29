@@ -2,6 +2,26 @@
 
 How to use everything: [ChemEdit guide](https://ruzx.github.io/chemedit-guide/). Earlier versions: [releases](https://github.com/ruzx/ChemEdit-Universal/releases).
 
+## 1.5.0
+
+- **Simpler editor**: single, double and triple bond, wedge, benzene and cyclohexane have their own button; rings and templates are together; rare tools are in the “…” menu. On a phone all buttons fit without scrolling. *Show all tools* in that menu, or the setting *Simple editor toolbar*, brings the full toolbar back.
+- **Simple mode**: new users see only the everyday commands, menus, lab pages and settings. One switch in the settings, in the start window or in the command palette (*Simple mode on or off*) shows everything. If you already had ChemEdit settings, nothing changes for you.
+- **Easier start**: a small window after the first installation (command *Start: what would you like to do?*), and a draw button at the top right of each note, because Obsidian now hides the left bar in new vaults. A drawing made without an open note gets a new note.
+- **Drawings on the left**, in a frame as wide as the drawing. Setting *Position of drawings* puts them back in the middle.
+- **Show the calculation**: a button under the experiment table lists every number with its formula and values. It calculates each result a second time and marks a difference. The final record has the list too.
+- **What was sent online** (settings): every request, with time, service and text. The list stays on your device.
+- **One switch for online lookup**: when it is off, all lookups are refused, in one place in the code (`src/plugin/net.ts`). The build stops if other code goes online.
+- **Open export**: one experiment or all as an `.eln` file (The ELN Consortium), with the note, files, structures (SDF), data and calculation.
+- **Locked experiments show changes**: the lock keeps who locked it and when, and a mark says *Unchanged since then* or *Changed after it was locked*, also when another program changed the note.
+- **Backups**: all experiments as one open `.eln` file, daily or weekly, checked after writing; the last five are kept. Off until you choose it in the settings. Command: *Back up all experiments now*.
+- **More drawing styles**: Totally Synthetic, Wiley, Synthesis/Synlett (Thieme), Adv. Synth. Catal. and Helvetica Chimica Acta, besides ACS and RSC.
+- **Structure in a sentence**: the command *Insert structure in the line of text* draws one and adds it as `$smiles=…`.
+- **Back again**: `sdf`, `idcode` and `chemprops` blocks of notes from version 1.0.x are drawn again.
+- **Old notes keep working**: each build now checks that every command, code block, setting and file type of earlier versions is still there (`tools/compat-check.mjs`).
+- **Fixed**: changing the status in the lab workspace now locks the experiment like the button in the note.
+- **Fixed**: arrowheads of a route map could disappear when a second map was open but hidden.
+- **Fixed, saving**: a change in a table, calculator or drawing finds its block by content, not by line number. If the note changed at the same time (typing above it, Sync, another pane), it still reaches the right block, or ChemEdit writes nothing and says so. Before, it could overwrite other lines.
+
 ## 1.4.1
 
 - **Fixed, stereo**: SMILES keeps cis/trans on rings (for example *cis*-1,4-cyclohexanediol, tropine) and E/Z in large rings; before, it could be lost or drawn as the other form. Found by comparing 14,200 public molecules with RDKit.
