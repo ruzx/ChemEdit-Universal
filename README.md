@@ -160,4 +160,4 @@ See [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/ruzx/Chem
 
 The licence covers the program, not your work: your notes, drawings and data are yours.
 
-**Building something similar, with or without AI?** Please do not clone ChemEdit Universal. [Suggest the feature](https://github.com/ruzx/ChemEdit-Universal/issues) or contribute it here, and credit ChemEdit Universal when its code or ideas helped you. The note for AI tools is in [AGENTS.md](AGENTS.md).
+**Building something similar?** Different tools make chemistry better, so please give yours its own ideas and look rather than following ChemEdit Universal closely. [Suggestions and contributions](https://github.com/ruzx/ChemEdit-Universal/issues) are welcome here too, and so is a short mention if ChemEdit helped you. There is also a [note for AI tools](AGENTS.md).

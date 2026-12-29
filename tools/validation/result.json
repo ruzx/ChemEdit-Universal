@@ -1,0 +1,92 @@
+{
+ "lipo|smi": {
+  "same": 4185,
+  "stereo lost or changed": 3,
+  "geometry added": 12
+ },
+ "lipo|rdmol": {
+  "same": 4185,
+  "geometry added": 12,
+  "stereo lost or changed": 3
+ },
+ "lipo|mol>RDKit": {
+  "same": 4184,
+  "geometry added": 12,
+  "stereo lost or changed": 4
+ },
+ "lipo|mol_rt": {
+  "same": 4185,
+  "stereo lost or changed": 3,
+  "geometry added": 12
+ },
+ "lipo|cdxml>RDKit": {
+  "same": 4184,
+  "geometry added": 12,
+  "stereo lost or changed": 4
+ },
+ "lipo|cdxml_rt": {
+  "same": 4185,
+  "stereo lost or changed": 3,
+  "geometry added": 12
+ },
+ "lipo|ket_rt": {
+  "same": 4185,
+  "stereo lost or changed": 3,
+  "geometry added": 12
+ },
+ "lipo|formula": {
+  "True": 4200
+ },
+ "lipo|mw within 0.01%": {
+  "True": 4200
+ },
+ "lipo|exact<0.001": {
+  "True": 4200
+ },
+ "hiv|smi": {
+  "same": 7953,
+  "geometry added": 2042,
+  "different": 5
+ },
+ "hiv|rdmol": {
+  "same": 7953,
+  "geometry added": 2044,
+  "different": 3
+ },
+ "hiv|mol>RDKit": {
+  "same": 7948,
+  "geometry added": 2048,
+  "different": 3,
+  "not read": 1
+ },
+ "hiv|mol_rt": {
+  "same": 7953,
+  "geometry added": 2042,
+  "different": 5
+ },
+ "hiv|cdxml>RDKit": {
+  "same": 7950,
+  "geometry added": 2048,
+  "different": 2
+ },
+ "hiv|cdxml_rt": {
+  "same": 7952,
+  "geometry added": 2042,
+  "different": 6
+ },
+ "hiv|ket_rt": {
+  "same": 7953,
+  "geometry added": 2042,
+  "different": 5
+ },
+ "hiv|formula": {
+  "True": 10000
+ },
+ "hiv|mw within 0.01%": {
+  "True": 9982,
+  "False": 18
+ },
+ "hiv|exact<0.001": {
+  "True": 10000
+ }
+}

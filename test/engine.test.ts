@@ -903,6 +903,19 @@ async function listTests(): Promise<void> {
   eq("stamp of another file", said, "The time stamp does not belong to this file");
 }
 
+// --- stereo that used to be lost or changed (found by comparing with RDKit)
+{
+  const back = (smi: string) => docToSmiles(smilesToDoc(smi));
+  for (const [cis, trans] of [["O[C@H]1CC[C@@H](O)CC1", "O[C@H]1CC[C@H](O)CC1"], ["C1CCCCC/C=C/CCCC1", "C1CCCCC/C=C\\CCCC1"], ["CN(C)CC\\C=C\\1/c2ccccc2Sc3ccc(Cl)cc13", "CN(C)CC\\C=C/1\\c2ccccc2Sc3ccc(Cl)cc13"]]) {
+    eq("two forms stay different " + cis, back(cis) !== back(trans), true);
+    eq("stable " + cis, back(back(cis)), back(cis));
+    eq("through a Molfile " + cis, docToSmiles(parseMolfile(docToMolfile(smilesToDoc(cis)))), back(cis));
+  }
+  eq("no centre where two groups are the same", back("CC[C@H](CC)O").includes("@"), false);
+  eq("NaH keeps its hydrogen in a Molfile", docToSmiles(parseMolfile(docToMolfile(smilesToDoc("[NaH]")))), "[NaH]");
+  eq("NaH keeps its hydrogen in KET", docToSmiles(parseAny(writeKet(smilesToDoc("[NaH]")), "ket")), "[NaH]");
+}
+
 void officeTests().catch((e) => { fails++; console.log("FAIL office", e); }).then(listTests).catch((e) => { fails++; console.log("FAIL lists", e); }).then(() => {
   console.log(fails ? `\n${fails} FAILURES` : "\nALL OK");
   process.exit(fails ? 1 : 0);

@@ -6,8 +6,8 @@ authors:
   - family-names: Sitdikov
     given-names: Ruzal
     orcid: "https://orcid.org/0000-0002-1362-3819"
-version: 1.4.0
-date-released: "2026-12-28"
+version: 1.4.1
+date-released: "2026-12-29"
 license: GPL-3.0-or-later
 repository-code: "https://github.com/ruzx/ChemEdit-Universal"
 keywords:
