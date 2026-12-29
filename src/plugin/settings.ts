@@ -1,4 +1,5 @@
 import { App, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
+import { languageChoices, obsidianLanguage, setLanguage, t } from "../i18n/i18n";
 import { JOURNAL_STYLES, setJournalStyle } from "../chem/journals";
 import { openFeedback } from "./feedback";
 import { moveExperimentsToFolders, redrawNotes } from "./eln";
@@ -10,6 +11,8 @@ import type ChemEditPlugin from "./main";
 export type BlockFormat = "smiles" | "mol" | "chemedit" | "svg";
 
 export interface ChemEditSettings {
+  /** language of buttons, menus and messages: "auto" (as Obsidian) or a code from i18n/languages.ts */
+  language: string;
   /** look-up links in the context panel, "Label | https://…{{smiles}}" (also {{name}}, {{inchikey}}) */
   contextLinks?: Array<{ label: string; url: string }>;
   /** saved filter combinations of the experiment list */
@@ -74,6 +77,7 @@ export interface ChemEditSettings {
 }
 
 export const DEFAULT_SETTINGS: ChemEditSettings = {
+  language: "auto",
   plan: { skin: "auto", edges: "curved", density: "comfortable", formula: "auto", layout: "LR" },
   bondLength: 22,
   colorAtoms: true,
@@ -130,6 +134,7 @@ export class ChemEditSettingTab extends PluginSettingTab {
     const save = async () => { await this.plugin.saveSettings(); this.plugin.refreshAll(); };
     const head = (heading: string) => { groups.push({ heading, rows: [] }); };
     const row = (name: string, desc: string, draw?: Row["draw"]) => { groups[groups.length - 1].rows.push({ name, desc, draw }); };
+    row("Language", "Language of buttons, menus and messages. Notes, structures and data are never translated. Command names and icons follow after a restart of Obsidian.", (x) => { x.addDropdown((d) => { for (const [id, name] of Object.entries(languageChoices())) d.addOption(id, name); d.setValue(s.language).onChange(async (v) => { s.language = v; setLanguage(v, obsidianLanguage()); await save(); this.display(); }); }); });
     row("How to draw", "Use the hexagon ribbon icon or the 'Insert chemical structure' command. Double-click any rendered structure to edit it. Code blocks: smiles, mol, chemedit, eln, eln-list.");
     row("Insert new structures as", "SMILES is portable and readable; 'ChemEdit drawing' keeps your exact layout, arrows and text; SVG saves an image file with editable data inside.", (x) => { x.addDropdown((d) => d.addOptions({ smiles: "SMILES code block", chemedit: "ChemEdit drawing block (exact layout)", mol: "Molfile code block", svg: "SVG image file" }).setValue(s.newBlockFormat).onChange(async (v) => { s.newBlockFormat = v as BlockFormat; await save(); })); });
     row("Drawing style", "Line widths, wedges, hash and double-bond spacing of the journal style sheets. Used in notes, exports and CDXML for structures that do not come from a ChemDraw file; ChemDraw files keep their own style.", (x) => { x.addDropdown((d) => {
@@ -214,8 +219,8 @@ export class ChemEditSettingTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     return this.groups().map((g) => ({
-      type: "group" as const, ...(g.heading ? { heading: g.heading } : {}),
-      items: g.rows.map((r) => (r.draw ? { name: r.name, desc: r.desc, render: r.draw } : { name: r.name, desc: r.desc })),
+      type: "group" as const, ...(g.heading ? { heading: t(g.heading) } : {}),
+      items: g.rows.map((r) => (r.draw ? { name: t(r.name), desc: t(r.desc), render: r.draw } : { name: t(r.name), desc: t(r.desc) })),
     }));
   }
 }

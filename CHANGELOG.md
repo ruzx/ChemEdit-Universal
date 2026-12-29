@@ -2,6 +2,15 @@
 
 How to use everything: [ChemEdit guide](https://ruzx.github.io/chemedit-guide/). Earlier versions: [releases](https://github.com/ruzx/ChemEdit-Universal/releases).
 
+## 1.4.0
+
+- **Languages**: buttons, menus, messages and settings in 中文 (Chinese), Español, 日本語 (Japanese) and हिन्दी (Hindi). ChemEdit follows the language of Obsidian; the setting *Language* overrides it. A text without a translation is shown in English.
+- Notes, structures and data are never translated. Section headings, statuses and ready-made lab phrases that go into a note stay English, so a note looks the same for everybody.
+- **Final record**: Chinese and Japanese text now breaks into lines.
+- **Fixed, Canvas**: a new structure appears in the middle of what you see, or in the nearest free place beside other cards. Before, it landed below and to the right, often outside the view.
+- The translations were made with AI help. Corrections are welcome: each language is one file, see [the guide](src/i18n/README.md).
+- **Licence**: GPL-3.0 or later, instead of MIT. For users nothing changes. Versions up to 1.3.0 stay MIT.
+
 ## 1.3.0
 
 Many of these come from [issue 6](https://github.com/ruzx/obsidian-chemedit/issues/6). Existing notes do not change.

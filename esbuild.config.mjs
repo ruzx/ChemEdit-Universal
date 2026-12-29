@@ -1,9 +1,10 @@
 import esbuild from "esbuild";
 import { readFileSync, writeFileSync } from "fs";
 import { createHash } from "crypto";
+import { i18nPlugin } from "./src/i18n/i18n-plugin.mjs";
 
 const prod = process.argv[2] === "production";
-const banner = "/* ChemEdit — lightweight chemical structure editor for Obsidian. Generated bundle; see src/ for sources. */";
+const banner = "/* ChemEdit — lightweight chemical structure editor for Obsidian. (c) 2026 Ruzal Sitdikov, GPL-3.0-or-later. Generated bundle; sources: https://github.com/ruzx/ChemEdit-Universal */";
 
 // styles.css = editor + plugin chrome + attachment viewer (no styles are injected at runtime)
 // a fingerprint of the stylesheet goes into both styles.css and main.js, so the plugin can warn
@@ -19,7 +20,9 @@ const ctx = await esbuild.context({
   external: ["obsidian", "electron", "@codemirror/*", "@lezer/*"],
   format: "cjs",
   target: "es2020",
+  charset: "utf8", // the languages take half the space
   loader: { ".css": "text" },
+  plugins: [i18nPlugin({ dirs: ["src"], runtime: "src/i18n/i18n.ts" })],
   define: { __CE_CSS_ID__: JSON.stringify(cssId) },
   logLevel: "info",
   sourcemap: prod ? false : "inline",

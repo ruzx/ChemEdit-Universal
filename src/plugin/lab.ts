@@ -4,6 +4,7 @@
 
 import { SavedView, rowPasses, yieldColor, newViewId } from "../chem/views";
 import { App, Component, FuzzySuggestModal, ItemView, Menu, Modal, Notice, Setting, TFile, WorkspaceLeaf, ViewStateResult, debounce, setIcon, stringifyYaml, normalizePath, MarkdownView } from "obsidian";
+import { tDate } from "../i18n/i18n";
 import type ChemEditPlugin from "./main";
 import { parseElnYaml, updateElnInFile, STATUSES, PromptModal } from "./eln";
 import { lookupCas } from "./names";
@@ -412,7 +413,7 @@ export class LabCore extends Component {
   private async pageOverview() {
     const t = today();
     const hour = new Date().getHours();
-    this.head(`${hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}${this.plugin.settings.userName ? ", " + this.plugin.settings.userName : ""}`, longDate(), { l: "New experiment", run: () => this.plugin.newExperiment() });
+    this.head(`${hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}${this.plugin.settings.userName ? ", " + this.plugin.settings.userName : ""}`, tDate(new Date(), longDate()), { l: "New experiment", run: () => this.plugin.newExperiment() });
     const exps = await this.experiments();
     const recs = Object.fromEntries(MODULES.map((m) => [m.id, this.records(m.id)])) as Record<string, Rec[]>;
     this.labSearch(exps, recs);
@@ -873,7 +874,7 @@ export class LabCore extends Component {
       if (this.fixedFolder) fb.remove();
       fb.onclick = () => new FolderPrompt(this.app, m.title, this.folderOf(m.id), async (v) => { this.plugin.settings.labFolders = { ...(this.plugin.settings.labFolders ?? {}), [m.id]: v }; await this.plugin.saveSettings(); void this.renderPage(); }).open();
       if (m.id === "inventory" || m.id === "compounds") {
-        const ib = el.createEl("button", { cls: "ce-lab-importbtn", attr: { "aria-label": "Add a list from another program, for example a KLARA or ChemInventory export" } });
+        const ib = el.createEl("button", { cls: "ce-lab-importbtn", attr: { "aria-label": "Add a list from another program: a CSV, Excel or DataWarrior file" } });
         setIcon(ib.createSpan(), "file-up"); ib.createSpan({ text: "Add a list…" });
         ib.onclick = (e) => {
           const mm = new Menu();
@@ -1301,7 +1302,7 @@ export class CompoundPicker extends FuzzySuggestModal<PickedCompound> {
   onChooseItem(i: PickedCompound) { this.onPick(i); }
 }
 
-// ---------------------------------------------------------------- CSV import (KLARA / ChemInventory / generic)
+// ---------------------------------------------------------------- CSV import
 
 export function parseCsv(text: string): string[][] {
   const t = text.replace(/^\uFEFF/, "");

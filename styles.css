@@ -1255,7 +1255,7 @@ td.is-heat:not(.ce-lab-num){font-weight:700}
 .ce-eln-lock{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:6px;padding:4px 8px;border-radius:6px;background:var(--background-secondary);font-size:var(--font-ui-smaller)}
 .ce-eln-lockicon{display:inline-flex}
 .ce-eln-lockicon svg{width:14px;height:14px}
-.ce-eln-lockinfo{color:var(--text-muted)}
+.ce-eln-lockinfo{color:var(--text-muted);min-width:0;overflow-wrap:anywhere}
 .ce-eln-lock button{margin-left:auto;height:24px;font-size:var(--font-ui-smaller)}
 .ce-eln.is-locked .ce-eln-editable,.ce-eln.is-locked .ce-eln-scheme{cursor:default}
 
@@ -1356,4 +1356,4 @@ td.is-heat:not(.ce-lab-num){font-weight:700}
 .ce-att.has-width{max-width:100%}
 .ce-att-band.is-on{display:block}
 
-.ce-css-probe{--ce-css-id:"9857e1bbb9"}
+.ce-css-probe{--ce-css-id:"802bdc2c63"}

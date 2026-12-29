@@ -1,30 +1,59 @@
 # ChemEdit Universal
 
+<!-- DOI badge: put the real number in place of PENDING, then remove this comment
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.PENDING.svg)](https://doi.org/10.5281/zenodo.PENDING)
+-->
 [![Release](https://img.shields.io/github/v/release/ruzx/ChemEdit-Universal)](https://github.com/ruzx/ChemEdit-Universal/releases)
 
-A lightweight chemical structure editor and lab workspace for Obsidian with **zero runtime dependencies**. No Ketcher, no OpenChemLib, no iframes, no WASM. Works on desktop and on Obsidian Mobile (iOS/Android).
+**Draw molecules, run your lab notebook and search by structure, inside Obsidian. On the computer and on the phone, offline.**
 
-| | ChemEdit 1.x (Ketcher) | ChemEdit Universal |
+[**中文**](https://ruzx.github.io/chemedit-guide/zh/)：在 Obsidian 中绘制化学结构和反应，并管理电子实验记录本。 · [**Español**](https://ruzx.github.io/chemedit-guide/es/): dibuja estructuras y reacciones químicas y lleva tu cuaderno de laboratorio en Obsidian. · [**日本語**](https://ruzx.github.io/chemedit-guide/ja/)：Obsidian で化学構造式や反応式を描き、電子実験ノートを管理。 · [**हिन्दी**](https://ruzx.github.io/chemedit-guide/hi/): Obsidian में रासायनिक संरचनाएँ और अभिक्रियाएँ बनाएँ और प्रयोगशाला नोटबुक रखें।
+
+![An experiment in ChemEdit Universal: scheme, reagent table and procedure](docs/img/store/pc-2-experiment.png)
+
+## What you get
+
+| | | Since |
 |---|---|---|
-| Plugin bundle | many MB (Ketcher + OCL) | **~1 MB** `main.js` + ~120 KB `styles.css` |
-| Editor start-up | iframe boot, seconds | instant (plain DOM + SVG) |
-| Mobile | desktop only | works on mobile (pointer events) |
+| ✏️ **Structure editor** | Molecules, reactions, arrows and text, with touch or keyboard. Opens in an instant. | Aug 2026 |
+| 📓 **Lab notebook (ELN)** | Reagent table that calculates masses, equivalents and yields, next to your notes. | Nov 2026 |
+| 🔎 **Structure search** | Draw a fragment and find it in your compounds and inventory; since December also in all notes. | Nov 2026 |
+| 🎨 **Canvas and Excalidraw** | A chemistry toolbar inside both, so structures go on your boards too. | Nov 2026 |
+| 🗺️ **Synthesis maps** | Plan routes as a mind map of real structures. | Nov 2026 |
+| 📈 **NMR prediction, HTE plates, 25 calculators** | All on your device. | Nov 2026 |
+| 🧪 **ChemDraw files** | Opens `.cdx` and `.cdxml`, also drawings inside Word, PowerPoint and Excel. | Dec 2026 |
+| 📋 **Paste from ChemDraw** | `Ctrl/Cmd+V` in any note (desktop). | Dec 2026 |
+| ✍️ **Procedure from the table** | An experimental paragraph in ACS style that follows the reagent table. | Dec 2026 |
+| 📷 **Photos that file themselves** | Write RS253 on a paper next to the flask or TLC plate; the photo goes to that experiment. | Dec 2026 |
+| 📦 **Inventory from one file** | Your `.csv`, `.xlsx` or `.dwar` list, searchable by substructure. | Dec 2026 |
+| 🔒 **Lock and final record** | Finished experiments are locked; one PDF with a checksum keeps the originals. | Dec 2026 |
+| 🌍 **5 languages** | English, 中文, Español, 日本語, हिन्दी. | 1.4.0 |
 
-Everything is written from scratch in TypeScript: SMILES/Molfile I/O, aromatic kekulisation, ring perception, 2D layout, stereo, rendering and the editor.
+*Since* is the month of the first release that has it; every version is on the [releases page](https://github.com/ruzx/ChemEdit-Universal/releases). Free and open source (GPL-3.0). Do not need all of it? Most parts can be turned off.
+
+| | |
+|---|---|
+| ![Structure editor](docs/img/store/pc-1-editor.png)<br>Structure editor | ![Inventory searched by structure](docs/img/store/pc-3-structure-search.png)<br>Search by structure |
 
 ## Which ChemEdit?
 
 | Version | Works on | Choose it when |
 |---|---|---|
-| **ChemEdit Universal** (this plugin) | Windows, macOS, Linux, Android, iOS | you use Obsidian, also on a phone; small and quick to start |
+| **ChemEdit Universal** (this plugin) | Windows, macOS, Linux, Android, iOS | you use Obsidian, also on a phone; small and quick to start; the whole program in 5 languages |
 | [ChemEdit](https://github.com/ruzx/obsidian-chemedit) (Obsidian plugin) | Windows, macOS, Linux | you use Obsidian on a computer and want the Ketcher editor |
 | [Web app](https://ruzx.github.io/chemedit/) | any browser, also phones | you want to try it now, or do not use Obsidian |
 | [Desktop app](https://github.com/ruzx/chemedit/releases) | Windows, macOS, Linux | you want to open structure files with a double-click |
 
 How-to pages for all of them: **[ChemEdit guide](https://ruzx.github.io/chemedit-guide/)**.
 
-## Features
+## In your language
+
+| | |
+|---|---|
+| ![ChemEdit in Chinese](docs/img/languages/zh.png)<br>[中文指南](https://ruzx.github.io/chemedit-guide/zh/) | ![ChemEdit in Spanish](docs/img/languages/es.png)<br>[Guía en español](https://ruzx.github.io/chemedit-guide/es/) |
+| ![ChemEdit in Japanese](docs/img/languages/ja.png)<br>[日本語ガイド](https://ruzx.github.io/chemedit-guide/ja/) | ![ChemEdit in Hindi](docs/img/languages/hi.png)<br>[हिन्दी गाइड](https://ruzx.github.io/chemedit-guide/hi/) |
+
+## Features in detail
 
 - **Structure editor**: bonds, rings, chains, stereo wedges, charges, abbreviations, arrows and text, with hover + key shortcuts, live formula and mass, a drawing check and *Line up*. Unsaved drawings are kept after a crash.
 - **Files**: edits SMILES, Molfile (V2000/V3000), SDF, RXN, CDXML, KET, CML, Mol2, XYZ and PDB; reads ChemDraw `.cdx`, drawings inside Word, PowerPoint and Excel files, and DataWarrior `.dwar`. Exports SVG and PNG.
@@ -35,6 +64,7 @@ How-to pages for all of them: **[ChemEdit guide](https://ruzx.github.io/chemedit
 - **Final record**: one PDF with the original files inside, a SHA-256 checksum and an optional time stamp. Not a certified (GLP, 21 CFR Part 11) record.
 - **Lab workspace**: search over everything, status board, compounds, orders, equipment, protocols and analytics.
 - **Planning**: synthesis plans and route maps, 25 lab calculators, units with uncertainty, HTE plates, ¹H/¹³C NMR prediction.
+- **Languages**: English, 中文, Español, 日本語 and हिन्दी, including the structure editor. It follows the language of Obsidian; notes and data are never translated. [Add or correct a language](src/i18n/README.md).
 - **Optional parts**: most features have a switch in the settings, and *Simple ELN* shows only the essentials.
 
 Mobile demo:
@@ -54,6 +84,18 @@ Lab status board:
 - **Community plugins** ([listed here](https://community.obsidian.md/plugins/chemedit-universal)): Settings → Community plugins → Browse → "ChemEdit Universal".
 - **Manually**: download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/ruzx/ChemEdit-Universal/releases/latest) into `<vault>/.obsidian/plugins/chemedit-universal/`, then enable the plugin.
 - **Coming from ChemEdit 1.x (Ketcher)?** Disable it first: both plugins register ```` ```smiles ```` blocks.
+
+## Small and fast
+
+A lightweight chemical structure editor and lab workspace for Obsidian with **zero runtime dependencies**. No Ketcher, no OpenChemLib, no iframes, no WASM. Works on desktop and on Obsidian Mobile (iOS/Android).
+
+| | ChemEdit 1.x (Ketcher) | ChemEdit Universal |
+|---|---|---|
+| Plugin bundle | many MB (Ketcher + OCL) | **~1 MB** `main.js` + ~120 KB `styles.css` |
+| Editor start-up | iframe boot, seconds | instant (plain DOM + SVG) |
+| Mobile | desktop only | works on mobile (pointer events) |
+
+Everything is written from scratch in TypeScript: SMILES/Molfile I/O, aromatic kekulisation, ring perception, 2D layout, stereo, rendering and the editor.
 
 ## Building and releasing
 
@@ -114,4 +156,8 @@ See [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/ruzx/Chem
 
 ## License
 
-MIT © Ruzal Sitdikov
+© 2026 Ruzal Sitdikov. ChemEdit Universal is free software under the [GNU General Public License](LICENSE), version 3 or later, from version 1.4.0. You may use, change and share it. If you publish something based on this code, publish its source under the same licence and keep the copyright notice. Versions up to 1.3.0 stay under the MIT licence.
+
+The licence covers the program, not your work: your notes, drawings and data are yours.
+
+**Building something similar, with or without AI?** Please do not clone ChemEdit Universal. [Suggest the feature](https://github.com/ruzx/ChemEdit-Universal/issues) or contribute it here, and credit ChemEdit Universal when its code or ideas helped you. The note for AI tools is in [AGENTS.md](AGENTS.md).

@@ -20,7 +20,7 @@ export function logError(msg: string, err?: unknown) {
 }
 export function recentErrors(): string[] { return [...ERRORS]; }
 /** What the feedback modal needs from the plugin object (both versions provide it). */
-export interface FeedbackHost { app: App; manifest: { id: string; version: string; name?: string }; settings: object; repoUrl?: string }
+export interface FeedbackHost { app: App; manifest: { id: string; version: string; name?: string }; settings: object; repoUrl?: string; /** the web and desktop app has its own report window */ reportProblem?: () => void }
 const DEFAULT_REPO = "https://github.com/ruzx/ChemEdit-Universal";
 
 function systemInfo(p: FeedbackHost): string {
@@ -88,4 +88,4 @@ export class FeedbackModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
-export function openFeedback(plugin: FeedbackHost, preset?: { kind?: Kind; text?: string }) { new FeedbackModal(plugin, preset).open(); }
+export function openFeedback(plugin: FeedbackHost, preset?: { kind?: Kind; text?: string }) { if (plugin.reportProblem) plugin.reportProblem(); else new FeedbackModal(plugin, preset).open(); }

@@ -1,5 +1,6 @@
 // ChemEdit (new) — lightweight chemical structure editor for Obsidian.
 import { App, Editor, MarkdownPostProcessorContext, MarkdownView, Menu, Notice, Plugin, TFile, normalizePath, debounce } from "obsidian";
+import { obsidianLanguage, setLanguage } from "../i18n/i18n";
 import { ChemEditSettings, ChemEditSettingTab, DEFAULT_SETTINGS, BlockFormat } from "./settings";
 import { ChemEditorModal, EditorModalOptions, EditorResult } from "./modal";
 import { StructureView, ChemFileEmbed, BLOCK_LANGS, contentFor, BlockLang } from "./render";
@@ -60,6 +61,7 @@ export default class ChemEditPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
+    setLanguage(this.settings.language, obsidianLanguage());
     setJournalStyle(this.settings.journalStyle);
     // experiments changed → the optimisation history shown in ELN blocks is rebuilt on the next render
     this.registerEvent(this.app.metadataCache.on("changed", () => invalidateSharedSynthesis()));

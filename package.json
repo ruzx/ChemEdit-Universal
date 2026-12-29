@@ -1,6 +1,6 @@
 {
   "name": "chemedit-universal",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Chemical structure editor and lab workspace (ELN, inventory, LIMS) for Obsidian",
   "main": "main.js",
   "scripts": {
@@ -18,7 +18,7 @@
     "chemdraw"
   ],
   "author": "Ruzal Sitdikov",
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "devDependencies": {
     "@types/node": "22.20.8",
     "esbuild": "0.28.2",
