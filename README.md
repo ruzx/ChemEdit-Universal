@@ -5,11 +5,13 @@
 -->
 [![Release](https://img.shields.io/github/v/release/ruzx/ChemEdit-Universal)](https://github.com/ruzx/ChemEdit-Universal/releases)
 
-**Draw molecules and keep your lab notebook in Obsidian. On the computer and on the phone, offline.**
+**Bring chemistry to Obsidian: draw molecules and keep your lab notebook next to your notes. On the computer and on the phone, offline.**
 
 [**Guide**](https://ruzx.github.io/chemedit-guide/universal/) · [Install](#install) · [Features](#features) · [Privacy](#privacy) · [Limits](#known-limitations) · [What is new](CHANGELOG.md) · [Questions](https://github.com/ruzx/ChemEdit-Universal/issues)
 
 **New here? Take this version.** It is the simplest and fastest ChemEdit: about 2 MB, for computers and phones. Take [ChemEdit with Ketcher](https://github.com/ruzx/obsidian-chemedit) only if you need the Ketcher editor, for example for biological sequences.
+
+**Your data stays with you.** ChemEdit collects no data: no account, no telemetry. It works offline, and your notes and structures stay in your vault. Only looking up a structure, name, CAS number or hazard symbol goes online, and [you can turn that off](#privacy).
 
 [中文](https://ruzx.github.io/chemedit-guide/zh/) · [Español](https://ruzx.github.io/chemedit-guide/es/) · [日本語](https://ruzx.github.io/chemedit-guide/ja/) · [हिन्दी](https://ruzx.github.io/chemedit-guide/hi/)
 
@@ -103,14 +105,18 @@ English, 中文, Español, 日本語 and हिन्दी, including the struc
 
 ## Privacy
 
-- **Network:** online access is used only when you ask for it:
+ChemEdit collects no data and has no telemetry. Drawing, calculations, the lab notebook and searching your vault work offline.
+
+**To turn off online search:** open *Settings → ChemEdit Universal* and switch off *Online name lookup*. ChemEdit then refuses every such request. It is on when you install ChemEdit, so a reagent name or CAS number that you type into an experiment can be looked up online.
+
+- **Network:** online access is used only for these:
   - name → structure, CAS number and hazard symbol lookup (OPSIN, PubChem), when "Online name lookup" is on;
   - "Find structure online";
   - "Search on PubChem";
   - the Canvas and Excalidraw toolbars: text you turn into a structure goes to OPSIN, and Properties sends the structure to PubChem to get its IUPAC name. Both follow the "Online name lookup" setting.
   - a trusted time stamp for a final record, when you turn it on: only the checksum of the PDF is sent.
 
-  *What was sent online* in the settings lists every request. Nothing is sent automatically, and there is no telemetry. **Report a problem** only prepares a GitHub issue that you can read and change before you send it; file names, paths and structures are removed from its error lines.
+  *What was sent online* in the settings lists every request. **Report a problem** only prepares a GitHub issue that you can read and change before you send it; file names, paths and structures are removed from its error lines.
 - **Unsaved drawings** are kept in Obsidian's local storage on this device (the last five), not in the vault and not in Sync.
 - **Vault access:** the Lab, galleries and route maps list files in the folders you configure, to find structures, experiments and records. Notes are modified only by your own actions, such as saving a structure, an ELN edit, a status change or editing a plan.
 - **Clipboard:** written only when you press a Copy button. The editor reads the clipboard only when you paste into it. `Ctrl/Cmd+V` in a note looks for a ChemDraw drawing (can be turned off).
@@ -162,4 +168,4 @@ If you use ChemEdit Universal in your work, please cite it (see [CITATION.cff](C
 
 The licence covers the program, not your work: your notes, drawings and data are yours.
 
-**Building something similar?** Chemistry gets better when there are different tools, each with its own ideas, so please don't follow ChemEdit Universal too closely. If you take over a feature or a look, make it much better than the original. [Ideas and contributions](https://github.com/ruzx/ChemEdit-Universal/issues) are welcome here too, and so is a short mention if ChemEdit helped you. There is also a [note for AI tools](AGENTS.md).
+AI coding tools: please read the [note for AI tools](AGENTS.md).
