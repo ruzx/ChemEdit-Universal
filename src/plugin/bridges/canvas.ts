@@ -3,7 +3,9 @@ import { Notice, TFile, ItemView, setIcon } from 'obsidian';
 import { askOnline, openOnline } from '../net';
 import type ChemEditPlugin from '../main';
 import { extractDataFromSvg } from '../svgmeta';
-import { textForFile } from '../chemfiles';
+import { editCopy, textForFile } from '../chemfiles';
+import { canvasMenu3D, show3DOnCanvas } from '../canvas3d';
+import { fileModels } from '../../chem/coords3d';
 import { fileStamp } from "../dates";
 import { placeOnCanvas } from "../canvasplace";
 import { canvasOf, iupacOf, type CanvasNode } from "./types";
@@ -12,6 +14,7 @@ import { canvasOf, iupacOf, type CanvasNode } from "./types";
 export function initCanvasBridge(plugin: ChemEditPlugin) {
     plugin.registerEvent(plugin.app.workspace.on('layout-change', () => injectCanvasUI(plugin)));
     plugin.registerEvent(plugin.app.workspace.on('active-leaf-change', () => injectCanvasUI(plugin)));
+    canvasMenu3D(plugin);
     window.setTimeout(() => injectCanvasUI(plugin), 1000);
 }
 
@@ -38,6 +41,10 @@ function injectCanvasUI(plugin: ChemEditPlugin) {
         };
 
         createBtn("hexagon", "Draw Structure (Select text like 'Aspirin' first to auto-convert)", true, () => handleCanvasAction(plugin, view, 'draw'));
+        createBtn("box", "Show in 3D: a card beside the selected structure, or draw a new one", false, () => {
+            const canvas = canvasOf(view);
+            if (canvas) return show3DOnCanvas(plugin, canvas, Array.from(canvas.selection));
+        });
         createBtn("info", "Extract Properties & IUPAC Name", false, () => handleCanvasAction(plugin, view, 'props'));
         createBtn("copy", "Copy SMILES to Clipboard", false, () => handleCanvasAction(plugin, view, 'copy'));
         createBtn("globe", "Search molecule on PubChem", false, () => handleCanvasAction(plugin, view, 'web'));
@@ -106,6 +113,8 @@ async function handleCanvasAction(plugin: ChemEditPlugin, view: ItemView, action
         tfile = linked;
         if (['svg', 'mol', 'cdxml'].includes(tfile.extension.toLowerCase())) {
             initialData = await plugin.app.vault.read(tfile);
+            // a flat drawing must not replace the 3D coordinates of a file
+            if (actionType === 'draw' && tfile.extension.toLowerCase() === 'mol' && fileModels(initialData, 'mol')) { await editCopy(plugin.app, tfile); return; }
             if (tfile.extension.toLowerCase() === 'svg') {
                 const ex = extractDataFromSvg(initialData);
                 if (ex) initialData = ex.data;

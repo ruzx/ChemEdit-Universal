@@ -1,0 +1,67 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../../styles.css">
+<!-- A small copy of Obsidian's Canvas: same nesting, cover over each card, CSS zoom, drag to move, click to select, second click to edit. -->
+<style>:root{--background-primary:#fff;--background-secondary:#f5f5f7;--background-modifier-border:#ddd;--background-modifier-hover:#e8e8ee;--text-muted:#666;--text-normal:#222;--interactive-accent:#7c5cff;--font-ui-smaller:12px}
+body{margin:0;font-family:system-ui}.canvas-wrapper{position:relative;width:1200px;height:800px;overflow:hidden;background:#fafafa}.canvas{position:absolute;inset:0;transform-origin:0 0}
+.canvas-node{position:absolute}.canvas-node-container{position:relative;width:100%;height:100%;border:2px solid #ccc;border-radius:8px;overflow:hidden;box-sizing:border-box;background:#fff}.canvas-node.sel .canvas-node-container{border-color:#7c5cff}
+.canvas-node-content{width:100%;height:100%;position:relative}.markdown-preview-view{position:relative;height:100%;padding:8px 24px;overflow:auto;box-sizing:border-box}.canvas-node-content-blocker{position:absolute;inset:0;z-index:30}</style></head>
+<body><div id="view"><div class="canvas-wrapper"><div class="canvas"></div></div></div>
+<script src="obsidian-mock.js"></script>
+<script>{ const O = window.__obsidian; for (const n of ['EditorSuggest', 'SuggestModal', 'FuzzySuggestModal', 'AbstractInputSuggest', 'WorkspaceLeaf', 'Editor']) O[n] ??= class {}; }
+const anything = () => new Proxy(function () {}, { get: (t, k) => (k === 'prototype' ? t.prototype : k === Symbol.toPrimitive ? () => '' : anything()), apply: () => anything(), construct: () => ({}) });
+</script>
+<script>var module = { exports: {} }; function require(n) { if (n === 'obsidian') return window.__obsidian; if (/^@/.test(n)) return anything(); throw new Error('no module ' + n); }</script>
+<script src="../../main.js"></script>
+<script>
+const O = window.__obsidian, app = window.__app, embeds = {};
+HTMLElement.prototype.hasClass = function (c) { return this.classList.contains(c); };
+HTMLElement.prototype.setCssStyles = function (s) { Object.assign(this.style, s); };
+HTMLElement.prototype.setCssProps = function (s) { for (const k in s) this.style.setProperty(k, s[k]); };
+Node.prototype.instanceOf = function (C) { return this instanceof C; };
+window.activeDocument = document; window.activeWindow = window;
+window.createFragment = () => document.createDocumentFragment();
+app.vault.getFiles = () => [...app.vault._files.values()].filter((f) => f.extension);
+for (const n of ['iterateAllLeaves', 'getActiveFileView', 'updateOptions', 'offref']) app.workspace[n] ??= () => {};
+app.embedRegistry = { registerExtension: (e, f) => { embeds[e] = f; }, unregisterExtension() {} };
+window.edits = []; window.opened = []; window.moves = 0; window.saves = 0;
+const wrap = document.querySelector('.canvas-wrapper'), stage = document.querySelector('.canvas');
+class CNode {
+  constructor(c, d) { Object.assign(this, { canvas: c, id: d.id, x: d.x, y: d.y, width: d.width, height: d.height, extra: d });
+    this.nodeEl = stage.createDiv({ cls: 'canvas-node' }); const box = this.nodeEl.createDiv({ cls: 'canvas-node-container' });
+    this.contentEl = box.createDiv({ cls: 'canvas-node-content' }); this.contentBlockerEl = box.createDiv({ cls: 'canvas-node-content-blocker' });
+    if (d.type === 'text') this.text = d.text; else this.file = app.vault.getAbstractFileByPath(d.file);
+    this.place(); this.render();
+    this.nodeEl.addEventListener('pointerdown', (e) => { if (e.button) return; c.selectOnly(this); let p = { x: e.clientX, y: e.clientY };
+      const mv = (m) => { window.moves++; this.x += (m.clientX - p.x) / c.scale; this.y += (m.clientY - p.y) / c.scale; p = { x: m.clientX, y: m.clientY }; this.place(); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', () => removeEventListener('pointermove', mv), { once: true }); });
+    this.nodeEl.addEventListener('dblclick', () => window.edits.push(this.id)); }
+  place() { Object.assign(this.nodeEl.style, { transform: `translate(${this.x}px,${this.y}px)`, width: this.width + 'px', height: this.height + 'px' }); }
+  resize(w, h) { this.width = w; this.height = h; this.place(); }
+  getData() { return { ...this.extra, x: this.x, y: this.y, width: this.width, height: this.height, ...(this.text !== undefined ? { text: this.text } : {}) }; }
+  setData(d) { this.extra = d; if (d.text !== this.text) { this.text = d.text; this.render(); } }
+  unmount() { (this.kids || []).forEach((k) => (k.onunload ? k.onunload() : 0)); this.kids = []; this.contentEl.empty(); }
+  render() { this.unmount();
+    const embed = (link, host, el) => { const f = app.vault.getAbstractFileByPath(link); const k = embeds[f.extension]({ containerEl: el }, f); this.kids.push(k); k.loadFile(); };
+    if (this.file) { if (embeds[this.file.extension]) embed(this.file.path, null, this.contentEl); else this.contentEl.setText(this.file.name); return; }
+    const pv = this.contentEl.createDiv({ cls: 'markdown-embed-content' }); pv.style.height = '100%';
+    const sizer = pv.createDiv({ cls: 'markdown-preview-view' }).createDiv({ cls: 'markdown-preview-sizer' });
+    const re = /```(\w+)\n([\s\S]*?)\n```|!\[\[([^|\]]+)\|?([^\]]*)\]\]|([^\n]+)/g; let m;
+    while ((m = re.exec(this.text))) { const el = createDiv();
+      if (m[1]) { const fn = plugin.processors[m[1]]; if (fn) fn(m[2], el.createDiv(), { sourcePath: 'a.canvas', addChild: (k) => this.kids.push(k), getSectionInfo: () => null }); else el.setText(m[2]); }
+      else if (m[3]) { const s = el.createEl('p').createSpan({ cls: 'internal-embed', attr: { alt: m[4] } }); sizer.appendChild(el); embed(m[3], s, s); }
+      else el.createEl('p', { text: m[5] });
+      sizer.appendChild(el); } }
+}
+const canvas = window.canvas = { scale: 1, selection: new Set(), nodes: new Map(), canvasEl: stage, readonly: false, x: 600, y: 400, n: 0,
+  getViewportBBox() { return { minX: 0, minY: 0, maxX: 1200 / this.scale, maxY: 800 / this.scale }; },
+  setZoom(s) { this.scale = s; stage.style.transform = `scale(${s})`; },
+  selectOnly(n) { this.nodes.forEach((k) => k.nodeEl.classList.toggle('sel', k === n)); this.selection = new Set(n ? [n] : []); },
+  add(d) { d.id ||= 'n' + ++this.n; const n = new CNode(this, d); this.nodes.set(d.id, n); return n; },
+  createTextNode(o) { return this.add({ type: 'text', text: o.text, ...o.pos, ...o.size }); },
+  removeNode(n) { n.unmount(); n.nodeEl.remove(); this.nodes.delete(n.id); }, requestSave() { window.saves++; } };
+const view = new O.ItemView({}); view.containerEl = document.getElementById('view'); view.getViewType = () => 'canvas'; view.canvas = canvas;
+app.workspace.getLeavesOfType = (t) => (t === 'canvas' ? [{ view }] : []);
+app.workspace.getActiveViewOfType = (C) => (C === O.ItemView ? view : null);
+app.workspace.openLinkText = (l) => window.opened.push(l);
+app.workspace.getMostRecentLeaf = () => null;
+window.ready = (async () => { const P = module.exports.default; window.obsidian = {}; window.plugin = new P(app, { id: 'chemedit-universal', version: 'test' }); await plugin.onload(); })();
+</script></body></html>

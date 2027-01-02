@@ -26,6 +26,7 @@ import { contractAbbreviations } from "../chem/abbrev";
 import { STOCK_VIEW, StockFileView, stockMenu } from "./stockview";
 import { LabView, LAB_VIEW, PageId } from "./lab";
 import { CalcRenderer, LEGACY_DEFAULT, insertCalc, calcBlock } from "./calcview";
+import { registerMyCalcs } from "./mycalcs";
 import { SynthesisMapBlock, invalidateSharedSynthesis } from "./synthmap";
 import { SynthesisPlanBlock, PlanView, PLAN_VIEW } from "./synthplan";
 import { LabEmbedBlock } from "./embeds";
@@ -153,7 +154,9 @@ export default class ChemEditPlugin extends Plugin {
     this.addCommand({ id: "open-eln-dashboard", name: "Open experiments (ELN dashboard)", callback: () => this.openLab("experiments") });
     for (const [id, nm] of [["compounds", "compounds library"], ["inventory", "inventory"], ["orders", "orders"], ["equipment", "equipment"], ["protocols", "protocols"], ["analytics", "analytics / characterisation"], ["gallery", "structure gallery"], ["calculators", "calculators"]] as const)
       this.addCommand({ id: `open-lab-${id}`, name: `Open ${nm}`, callback: () => this.openLab(id) });
-    this.addCommand({ id: "insert-calculator", name: "Insert lab calculator…", editorCallback: (ed) => insertCalc(this.app, ed) });
+    this.addCommand({ id: "insert-calculator", name: "Insert lab calculator…", editorCallback: (ed) => insertCalc(this.app, ed, this) });
+    this.addCommand({ id: "insert-optimizer", name: "Insert optimisation (suggest the next experiments)", editorCallback: (ed) => ed.replaceSelection(calcBlock("optimize")) });
+    this.addCommand({ id: "calc-custom", name: "Insert calculator: my own formulas", editorCallback: (ed) => ed.replaceSelection(calcBlock("custom")) });
     for (const c of [...CALCS.map((x) => ({ id: x.id, title: x.title })), { id: "hte", title: "HTE planner" }])
       this.addCommand({ id: `calc-${c.id}`, name: `Insert calculator: ${c.title}`, editorCallback: (ed) => ed.replaceSelection(calcBlock(c.id)) });
     this.addCommand({ id: "open-lab-synthesis", name: "Open synthesis map", callback: () => this.openLab("synthesis") });
@@ -205,6 +208,7 @@ export default class ChemEditPlugin extends Plugin {
     this.addCommand({ id: "lab-photo-tlc", name: "TLC photo (goes to the experiment whose code is in the picture)", icon: "scan-line", callback: () => new LabPhotoModal(this, "tlc").open() });
     this.addCommand({ id: "eln-supporting-info", name: "Supporting Information draft from a project's experiments", callback: () => { void new SiProjectModal(this).load(); } });
     this.addCommand({ id: "eln-file-inbox", name: "File the ELN inbox now (files named with an experiment code)", callback: () => { void fileInbox(this, false); } });
+    registerMyCalcs(this);
     // inbox: file new arrivals by the experiment code in their name
     this.app.workspace.onLayoutReady(() => {
       const run = debounce(() => { if (this.settings.elnInboxAuto) void fileInbox(this, true); }, 4000, true);
@@ -266,7 +270,7 @@ export default class ChemEditPlugin extends Plugin {
       menu.addItem((i) => i.setTitle("Insert chemical structure").setIcon("hexagon").onClick(() => this.drawNew()));
       menu.addItem((i) => i.setTitle("Paste structure (ChemDraw, Molfile, SMILES)").setIcon("clipboard-paste").onClick(() => { void this.pasteStructure(editor); }));
       if (this.settings.simpleMode) { if (editor.getSelection().trim()) menu.addItem((i) => i.setTitle("Convert selection to structure").setIcon("hexagon").onClick(() => this.selectionToStructure(editor))); return; }
-      menu.addItem((i) => i.setTitle("Insert lab calculator…").setIcon("calculator").onClick(() => insertCalc(this.app, editor)));
+      menu.addItem((i) => i.setTitle("Insert lab calculator…").setIcon("calculator").onClick(() => insertCalc(this.app, editor, this)));
       const f = this.app.workspace.getActiveFile();
       if (f && f.extension === "md") {
         menu.addItem((i) => i.setTitle("Lab book: add step…").setIcon("list-plus").onClick(() => elnCtxForFile(this, f).then((c) => new StepModal(c, "experimental").open())));

@@ -30,6 +30,8 @@ Command **Insert 3D structure block**, or write the block yourself:
     CC(=O)Oc1ccccc1C(O)=O
     ```
 
+Two more lines set the start position: `turn: -14 22` (degrees: up/down, left/right) and `zoom: 1.2`. On the Canvas, see `canvas-3d.md`.
+
 The option lines are all optional; `style`, `hydrogens` and `height` fall back to the settings
 (*Settings → ChemEdit Universal → 3D preview look / hydrogens / height*).
 The structure itself can be SMILES, a Molfile, a ChemEdit drawing, CDXML, KET, XYZ or PDB —
@@ -103,15 +105,17 @@ ChemEdit has its **own version** of it, so you need no other program, no interne
 - Four-coordinate Pd, Pt and Ni usually come out square planar. Whether two ligands are **cis or trans is not taken from your drawing**: look before you use the shape.
 - GFN2-xTB energies of shapes are typically off by about 1 kcal/mol, so shapes closer than that are not really ordered. For final numbers use DFT.
 
-### With a solvent (desktop, optional)
+### With a solvent (optional)
 
-ChemEdit's own version calculates in vacuum. For a solvent it uses the free program xtb, which you get yourself:
+ChemEdit calculates in vacuum. For a solvent it prepares the work for the free program xtb, which you run yourself:
 
 1. Get xtb: from conda-forge (Windows, macOS, Linux) or <https://github.com/grimme-lab/xtb/releases>.
-2. *Settings → ChemEdit Universal → xtb program*: paste the folder. It says *Found*.
-3. The entries now say *in water*. *GFN2-xTB: change the solvent* offers 19 solvents (ALPB model) and vacuum.
+2. In the menu of a 3D view: *GFN2-xTB in a solvent: file for the program xtb*, and one of 19 solvents (ALPB model).
+   ChemEdit saves the shape as an `.xyz` file and copies the command, with the right charge and number of unpaired electrons.
+3. Open a terminal in the folder of that file and paste the command.
+4. The result is `….xtbopt.xyz` in the same folder. Click it: ChemEdit shows it in 3D. Its energy (in Hartree) is in the second line of the file.
 
-The program runs on your computer, in a temporary folder that is removed afterwards. Nothing is sent anywhere.
+ChemEdit starts no other program and reads no file outside your vault.
 
 ## What the shape is, and is not
 
@@ -189,8 +193,7 @@ Checked on 33 molecules (the test harness, `test/engine.test.ts` has nine of the
 
 ## Still to do
 
-- The Ketcher version (`universal/`) shares these files — copy the five files above into it when you
-  want 3D there too.
+- The Ketcher version has these files since 1.10.0. After a change here, copy them and run `node sync-check.mjs` there.
 - The new texts on screen are English only for now; the other languages fall back to English.
   Run `node src/i18n/texts.mjs src` to list them.
 

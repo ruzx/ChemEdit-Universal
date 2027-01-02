@@ -213,15 +213,15 @@
   "text",
   "title",
   "type",
-  "userName",
-  "xtbPath",
-  "xtbSolvent"
+  "userName"
  ],
  "extensions": [
   "cdx",
   "dwar"
  ],
  "replaced": {
+  "xtbPath": "GFN2-xTB in a solvent: the shape and the command are handed to the reader, who starts xtb (1.13.1)",
+  "xtbSolvent": "chosen in the menu of the 3D view (1.13.1)",
   "insert-smiles-molecule": "insert-structure",
   "calculate-properties": "the chemprops block and the formula line below structures",
   "fetch-molecule-pubchem": "selection-to-structure",

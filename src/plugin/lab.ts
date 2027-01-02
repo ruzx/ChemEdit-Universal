@@ -13,6 +13,7 @@ import { parseAny, docToSmiles, formatForExtension } from "../chem/index";
 import { computeProperties, substructureMatch } from "../chem/props";
 import { parseLabQuery, matchTarget, likeness, type StructMode, type MatchKind } from "../chem/search";
 import { CALCS, CALC_BY_ID } from "../chem/calcs";
+import { myCalcs, refreshMyCalcs } from "./mycalcs";
 import { stripCarbonHydrogens, type ChemDoc } from "../chem/model";
 import { SynthesisMap } from "./synthmap";
 import { calcBlock } from "./calcview";
@@ -1171,10 +1172,12 @@ export class LabCore extends Component {
 
   private pageCalculators() {
     this.head("Calculators", "Tap a calculator to insert it into the current note (or a new note)");
-    for (const g of ["Organic", "Analytical", "Bio", "Polymer", "HTE", "General"]) {
+    void refreshMyCalcs(this.plugin).then(() => { if (this.page === "calculators" && myCalcs().length) this.refreshAll(); });
+    for (const g of ["Mine", "Organic", "Analytical", "Bio", "Polymer", "HTE", "General"]) {
+      if (g === "Mine" && !myCalcs().length) continue;
       this.main.createDiv({ cls: "ce-lab-sectionh", text: g });
       const grid = this.main.createDiv({ cls: "ce-lab-calcgrid" });
-      const items = g === "General" ? [{ id: "units", title: "Units and uncertainty", icon: "ruler", desc: "Type quantities as you would on paper: units convert and errors propagate." }] : g === "HTE" ? [{ id: "hte", title: "HTE plate screen", icon: "grid-3x3", desc: "Rows x columns plate map: what varies, what goes in every well, the yields and the dispense list." }] : CALCS.filter((c) => c.group === g);
+      const items = g === "Mine" ? [...myCalcs().map((m) => ({ id: "my:" + m.path, title: m.title, icon: m.icon, desc: m.desc || "Your own calculator" })), { id: "custom", title: "New: my own formulas", icon: "plus", desc: "Write your own steps: units convert and errors propagate. Save it here to use it again." }] : g === "General" ? [{ id: "units", title: "Units and uncertainty", icon: "ruler", desc: "Type quantities as you would on paper: units convert and errors propagate." }] : g === "HTE" ? [{ id: "hte", title: "HTE plate screen", icon: "grid-3x3", desc: "Rows x columns plate map: what varies, what goes in every well, the yields and the dispense list." }] : CALCS.filter((c) => c.group === g);
       for (const c of items) {
         const b = grid.createDiv({ cls: "ce-lab-calccard", attr: { role: "button", tabindex: "0" } });
         setIcon(b.createDiv({ cls: "ce-lab-calcicon" }), c.icon);
@@ -1196,7 +1199,8 @@ export class LabCore extends Component {
     }
     const dir = "Calculations";
     if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir).catch(() => {});
-    const name = `${dir}/${(CALC_BY_ID.get(id)?.title ?? (id === "units" ? "Units" : "HTE screen")).replace(/[\\/:*?"<>|]/g, "-")} ${today()}.md`;
+    const mine = id.startsWith("my:") ? myCalcs().find((m) => m.path === id.slice(3))?.title : id === "custom" ? "My calculator" : undefined;
+    const name = `${dir}/${(mine ?? CALC_BY_ID.get(id)?.title ?? (id === "units" ? "Units" : "HTE screen")).replace(/[\\/:*?"<>|]/g, "-")} ${today()}.md`;
     let path = normalizePath(name), k = 2;
     while (this.app.vault.getAbstractFileByPath(path)) path = normalizePath(name.replace(/\.md$/, ` ${k++}.md`));
     const f = await this.app.vault.create(path, `---\ntags: [calculation]\n---\n${block}`);

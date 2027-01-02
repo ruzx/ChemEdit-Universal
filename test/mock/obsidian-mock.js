@@ -48,7 +48,8 @@
     registerView() {} registerExtensions() {} registerEditorExtension() {} async loadData() { return {}; } async saveData() {} }
   class PluginSettingTab { constructor(app) { this.app = app; this.containerEl = document.createElement('div'); } }
   class Setting { constructor() {} setName() { return this; } setDesc() { return this; } addText() { return this; } addToggle() { return this; } addDropdown() { return this; } addSlider() { return this; } addButton() { return this; } setHeading() { return this; } }
-  const workspace = Object.assign(new Events(), { getActiveViewOfType: () => null, getActiveFile: () => null, onLayoutReady: (cb) => cb(), getLeaf: () => ({ openFile: async () => {} }) });
+  const workspace = Object.assign(new Events(), { getActiveViewOfType: () => null, getActiveFile: () => null, iterateAllLeaves: () => {}, onLayoutReady: (cb) => cb(), getLeaf: () => ({ openFile: async () => {} }) });
+  window.activeDocument ??= document; window.activeWindow ??= window;
   window.__app = { vault, workspace, metadataCache: Object.assign(new Events(), { getFirstLinkpathDest: (l) => files.get(l) || null, getFileCache: () => null }), fileManager: {} };
   window.__obsidian = { Plugin, Modal, Notice, Menu, MenuItem, Component, TFile, TFolder, TAbstractFile, View, ItemView, FileView, TextFileView, MarkdownView, PluginSettingTab, Setting, Scope,
     MarkdownRenderChild: Component, parseYaml: (t) => JSON.parse(t), stringifyYaml: (o) => JSON.stringify(o, null, 2) + '\n', requestUrl: async () => ({ status: 404, text: '', json: null }), setIcon: (el, i) => { el.textContent = i[0].toUpperCase(); },

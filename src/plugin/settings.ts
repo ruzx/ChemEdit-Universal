@@ -1,5 +1,5 @@
 import { settingShown } from "./simple";
-import { App, Notice, Platform, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
+import { App, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import { BACKUPS, backupIfDue, backupNow } from "./backup";
 import { languageChoices, obsidianLanguage, setLanguage, t } from "../i18n/i18n";
 import { JOURNAL_STYLES, setJournalStyle } from "../chem/journals";
@@ -8,8 +8,6 @@ import { moveExperimentsToFolders, redrawNotes } from "./eln";
 import { fileInbox, askConfirm } from "./attachments";
 import { CHEM_PASTE, type ChemPaste } from "./clipboard";
 import { STAMP_SERVICES } from "../chem/timestamp";
-import { findXtb } from "./xtbrun";
-import { XTB_SOLVENTS } from "../chem/xtb";
 import { SentModal } from "./net";
 import type ChemEditPlugin from "./main";
 
@@ -33,9 +31,6 @@ export interface ChemEditSettings {
   model3dHeight: number;
   /** 3D shapes of drawings are optimized with the MMFF94 force field */
   optimize3d: boolean;
-  /** the xtb program or its folder; empty: look in the usual places */
-  xtbPath: string;
-  xtbSolvent: string;
   model3dColours: "soft" | "cpk";
   /** files with 3D coordinates: "auto" shows them in 3D, "never" as a drawing */
   files3d: "auto" | "never";
@@ -68,6 +63,8 @@ export interface ChemEditSettings {
   /** new experiments as folder notes ELN/EXP-001/EXP-001.md; their photos and files go into that folder */
   elnFolderNotes: boolean;
   /** files whose name holds an experiment code are moved from here into that experiment */
+  /** folder of your own calculators (notes with a custom chem-calc block) */
+  calcFolder: string;
   elnInboxFolder: string;
   elnInboxAuto: boolean;
   /** read the experiment code from a lab photo (on the device) */
@@ -114,8 +111,6 @@ export const DEFAULT_SETTINGS: ChemEditSettings = {
   model3dHydrogens: true,
   model3dHeight: 300,
   optimize3d: true,
-  xtbPath: "",
-  xtbSolvent: "water",
   model3dColours: "soft",
   files3d: "auto",
   inlineSmilesPrefix: "$smiles=",
@@ -140,6 +135,7 @@ export const DEFAULT_SETTINGS: ChemEditSettings = {
   elnSections: "1H NMR, 13C NMR, HRMS, IR",
   elnMediaFolder: "Assets/ELN",
   elnFolderNotes: false,
+  calcFolder: "ChemEdit/Calculators",
   elnInboxFolder: "ELN/Inbox",
   elnInboxAuto: true,
   elnPhotoOcr: true,
@@ -193,14 +189,6 @@ export class ChemEditSettingTab extends PluginSettingTab {
     row("Files with 3D coordinates", "How ![[file.xyz]] and an opened file look. One file: ![[file.xyz|2d]] or ![[file.mol|3d]].", (x) => { x.addDropdown((d) => d.addOptions({ auto: "In 3D", never: "As a flat drawing" }).setValue(s.files3d).onChange(async (v) => { s.files3d = v as typeof s.files3d; await save(); })); });
     row("3D preview: hydrogens", "Show the hydrogens the 3D shape adds.", (x) => { x.addToggle((t) => t.setValue(s.model3dHydrogens).onChange(async (v) => { s.model3dHydrogens = v; await save(); })); });
     row("Optimize 3D shapes", "Relaxes the 3D shape of a drawing with the MMFF94 force field. Off: a quick estimate.", (x) => { x.addToggle((t) => t.setValue(s.optimize3d).onChange(async (v) => { s.optimize3d = v; await save(); })); });
-    if (Platform.isDesktopApp) {
-      row("xtb program", "Optional, for solvents. ChemEdit has its own GFN2-xTB for molecules in vacuum. With the free program xtb on this computer, the 3D view can also calculate in a solvent. Paste its folder or the program; empty: look in the usual places. ChemEdit starts it only when you choose such an entry.", (x) => {
-        const say = (v: string) => { const p = findXtb(v); return p ? `Found: ${p}` : v.trim() ? "Not found there" : "Not found"; };
-        const state = x.controlEl.createSpan({ cls: "ce-xtb-state", text: say(s.xtbPath) });
-        x.addText((t) => t.setPlaceholder("C:\\…\\xtb").setValue(s.xtbPath).onChange(async (v) => { s.xtbPath = v.trim(); state.setText(say(v)); await save(); }));
-      });
-      row("xtb solvent", "The solvent model is ALPB.", (x) => { x.addDropdown((d) => d.addOptions(XTB_SOLVENTS).setValue(s.xtbSolvent).onChange(async (v) => { s.xtbSolvent = v; await save(); })); });
-    }
     row("3D preview height (px)", "Height of a ```chem3d block or a 3D file in a note.", (x) => { x.addText((t) => t.setValue(String(s.model3dHeight)).onChange(async (v) => { s.model3dHeight = parseInt(v) || 300; await save(); })); });
     row("Maximum size (px)", "Width × height limit for rendered blocks.", (x) => { x.addText((t) => t.setValue(String(s.maxWidth)).onChange(async (v) => { s.maxWidth = parseInt(v) || 640; await save(); }))
       .addText((t) => t.setValue(String(s.maxHeight)).onChange(async (v) => { s.maxHeight = parseInt(v) || 420; await save(); })); });

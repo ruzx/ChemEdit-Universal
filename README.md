@@ -61,8 +61,20 @@ Double-click a structure in a note to edit it. The [guide](https://ruzx.github.i
 - Styles: ACS, RSC, Wiley, Thieme (Synthesis, Synlett), Adv. Synth. Catal., Helvetica and *Totally Synthetic*.
 - Structures inside a sentence: `$smiles=CCO`, or the command *Insert structure in the line of text*. They are drawn in reading view.
 - Files in a note, also with a size: `![[file.cdxml|400x300]]`.
-- A chemistry toolbar in Canvas and Excalidraw.
+- A chemistry toolbar in Canvas and Excalidraw, and 3D cards on the Canvas ([short guide](docs/canvas-3d.md)).
 - Edits SMILES, Molfile, SDF, RXN, CDXML, KET, CML, Mol2, XYZ and PDB. Reads ChemDraw `.cdx`, DataWarrior `.dwar` and ChemDraw drawings inside Word, PowerPoint and Excel files. Exports SVG and PNG.
+
+### 3D
+
+![Morphine as a drawing and as a 3D model](docs/img/3d-flat-and-3d.png)
+
+- Turn any structure in a note, or show it on the [Canvas](docs/canvas-3d.md) beside the drawing.
+- Ball and stick, sticks, wire or space filling, in light and dark mode.
+- The shape is calculated on your device with MMFF94, without internet and without another program.
+
+![Caffeine, penicillin G and cholesterol in three 3D styles](docs/img/3d-looks.png)
+
+![Artemisinin, cubane and caffeine in dark mode](docs/img/3d-dark.png)
 
 ### Lab notebook
 
@@ -77,9 +89,10 @@ Double-click a structure in a note to edit it. The [guide](https://ruzx.github.i
 ### Lab and planning
 
 - Inventory from one `.csv`, `.xlsx` or `.dwar` file, searched by substructure, similarity, SMARTS pattern, text, CAS number, formula or mass.
-- 3D: turn any structure, find its lowest-energy shape (MMFF94) and save it as `.xyz`. Its own GFN2-xTB quantum chemistry gives better energies and free energies, also for metal complexes, without any other program; with the free program xtb installed, also in a solvent.
+- 3D: turn any structure, find its lowest-energy shape (MMFF94) and save it as `.xyz`. Its own GFN2-xTB quantum chemistry gives better energies and free energies, also for metal complexes, without any other program; for a solvent it prepares the file and the command for the free program xtb.
 - Status board, compounds, orders, equipment and protocols.
-- Synthesis plans and route maps, 25 calculators, HTE plates and NMR prediction.
+- Synthesis plans and route maps, 25 calculators plus your own, HTE plates and NMR prediction.
+- Reaction optimisation on any table of experiments: what to run next, yield against cost, what mattered, and an honest check against picking at random.
 
 ![Inventory searched by structure](docs/img/store/pc-3-structure-search.png)
 
@@ -121,7 +134,7 @@ ChemEdit collects no data and has no telemetry. Drawing, calculations, the lab n
 - **Unsaved drawings** are kept in Obsidian's local storage on this device (the last five), not in the vault and not in Sync.
 - **Vault access:** the Lab, galleries and route maps list files in the folders you configure, to find structures, experiments and records. Notes are modified only by your own actions, such as saving a structure, an ELN edit, a status change or editing a plan.
 - **Clipboard:** written only when you press a Copy button. The editor reads the clipboard only when you paste into it. `Ctrl/Cmd+V` in a note looks for a ChemDraw drawing (can be turned off).
-- **Other programs:** if you have the free program xtb, a solvent is chosen, and you click a *GFN2-xTB* entry in a 3D view, ChemEdit starts that program on your computer (desktop only), with one temporary folder that is removed afterwards. Nothing else is ever started.
+- **Other programs and files:** ChemEdit starts no other program and touches no file outside the vault.
 - **Photos:** the experiment code is read on your device by a small network inside the plugin. No picture is sent anywhere. The network was trained on NIST handwriting (EMNIST); see `tools/code-reader`.
 
 ## Known limitations

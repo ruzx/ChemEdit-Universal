@@ -1,3 +1,8 @@
+import { costs, solventsOf, worstSolvent } from "../src/chem/eln";
+import { SOLVENTS as CHEM21, solventInfo, solventsIn } from "../src/chem/solvents";
+import { advice, excluded, importance, measured, optCsv, OPT_EXAMPLE, pareto, replay, space, suggest, type OptData } from "../src/chem/optimize";
+import { expectedImprovement, fitGP, looPredictions, rmse } from "../src/chem/gp";
+import { runCustom, BLANK_CUSTOM, EXAMPLE_CUSTOM } from "../src/chem/customcalc";
 import { buildGraph, hydrogenCount, type ChemDoc } from "../src/chem/model";
 import { serialize, parseAny, docToSmiles, docToMolfile, computeProperties, parseMolfile, isSubstructure, smilesToDoc, writeRxn, writeSdf, parseSdf, writeCdxml, writeKet, contractAbbreviations, detectFormat } from "../src/chem/index";
 import { explainEln, explainMarkdown } from "../src/chem/explain";
@@ -66,12 +71,13 @@ import { docToNative } from "../src/chem/index";
 import { addLegend, clearMarks, hasLook, marksIn, setMark } from "../src/chem/marks";
 import { turnToMatch } from "../src/chem/match";
 import { besideArrow } from "../src/chem/align";
-import { changedBonds, readXtb, totalCharge, unpaired, xtbArgs, xtbProblem } from "../src/chem/xtb";
+import { changedBonds, totalCharge, unpaired, xtbArgs, xtbProblem } from "../src/chem/xtb";
 import { parseLabQuery } from "../src/chem/search";
 
 import { sha256, stampRequest, stampTime } from "../src/chem/timestamp";
 import { findReagents as findR } from "../src/chem/reagents";
 import { formatCode, lastNumber, matchExperiment as matchE } from "../src/attach/inbox";
+import { bodyOf, readCard, setOptions, writeCard } from "../src/chem/card3d";
 import { Gfn2 } from "../src/chem/gfn2";
 import { qmHessianRows, qmOptimize, thermo } from "../src/chem/gfn2job";
 import { parseNmredata, isNmredata } from "../src/spec/mnova";
@@ -1494,10 +1500,6 @@ function xtbTests() {
   eq("xtb: arguments", xtbArgs("in.xyz", q, "water", "free"), ["in.xyz", "--gfn", "2", "--chrg", "1", "--uhf", "0", "--alpb", "water", "--ohess", "--norestart"]);
   eq("xtb: no solvent", xtbArgs("a", m, "none", "opt").includes("--alpb"), false);
   eq("xtb: what it cannot take", [xtbProblem(m), xtbProblem(build3D(parseAny("*CC"))) !== ""], ["", true]);
-  const out = "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 9 ITERATIONS ***\n molecular dipole:\n                 x           y           z       tot (Debye)\n q only:       -0.000       0.000      -0.500\n   full:       -0.000       0.000      -0.886       2.252\n         :: # imaginary freq.          0      ::\n          | TOTAL ENERGY               -5.070544359802 Eh   |\n          | TOTAL FREE ENERGY          -5.067 Eh   |\n          | HOMO-LUMO GAP              14.391 eV   |\n";
-  const r = readXtb(out, "3\n energy: -5.07\nO 0 0 0.1\nH 0 0.77 -0.5\nH 0 -0.77 -0.5\n", 3);
-  eq("xtb: reading", typeof r === "string" ? r : [Math.round(r.energy * 100) / 100, r.gap, r.dipole, r.imaginary, r.x[4], r.free !== undefined], [-3181.81, 14.391, 2.252, 0, 0.77, true]);
-  eq("xtb: failures", [typeof readXtb("[ERROR] Program stopped", null, 3), typeof readXtb(out, "2\n\nO 0 0 0\nH 0 0 1\n", 3)], ["string", "string"]);
   const x = coordinates(z), h = z.atoms.findIndex((a) => a.el === "H" && z.bonds.some((b) => (z.atoms[b.a].el === "N" && z.atoms[b.b] === a) || (z.atoms[b.b].el === "N" && z.atoms[b.a] === a)));
   const same = changedBonds(z, x).length, y = Float64Array.from(x); y[3 * h] += 9;
   eq("xtb: changed bonds", [same, changedBonds(z, y)[0].startsWith("H–N broken") || changedBonds(z, y)[0].startsWith("N–H broken")], [0, true]);
@@ -1539,6 +1541,150 @@ coords3dTests();
     eq("GFN2-xTB water: two turns", t?.sigma, 2);
   }
   eq("GFN2-xTB knows its limits", qmOptimize({ el: ["U"], charge: 0, unpaired: 0, x: new Float64Array(3) }), "GFN2-xTB has no parameters for U.");
+}
+
+// ---- 3D cards on the Canvas
+{
+  const c = readCard("```chem3d\nstyle: stick\nzoom: 1.5\nC=C\n```");
+  eq("card: options and structure", JSON.stringify(c), JSON.stringify({ lang: "chem3d", options: ["style: stick", "zoom: 1.5"], body: "C=C" }));
+  eq("card: written back the same", writeCard(c!.options, c!.body), "```chem3d\nstyle: stick\nzoom: 1.5\nC=C\n```");
+  eq("card: an option is replaced, others stay", setOptions(c!.options, { zoom: "2", turn: "1 2" }).join("|"), "style: stick|zoom: 2|turn: 1 2");
+  eq("card: text beside the block is a note", readCard("Look:\n```chem3d\nCC\n```"), null);
+  eq("card: two blocks are a note", readCard("```chem3d\nCC\n```\n```chem3d\nCC\n```"), null);
+  for (const smi of ["C[C@H](N)C(=O)O", "F/C=C/F", "C[N+](C)(C)C", "[2H]C([2H])([2H])O", "c1ccc2[nH]ccc2c1", "[CH3]", "Cl[Pd]1(Cl)<-NCCN->1"]) {
+    const d = parseAny(smi, "smiles"), back = parseAny(readCard(writeCard([], bodyOf(d)))!.body.trim());
+    eq(`card keeps ${smi}`, computeProperties(back)?.formula + " " + back.atoms.length, computeProperties(d)?.formula + " " + d.atoms.length);
+  }
+  eq("card keeps the stereocentre", docToSmiles(parseAny(bodyOf(parseAny("C[C@H](N)C(=O)O")))), docToSmiles(parseAny("C[C@H](N)C(=O)O")));
+}
+
+// Add to test/engine.test.ts, with:
+// import { runCustom, BLANK_CUSTOM, EXAMPLE_CUSTOM } from "../src/chem/customcalc";
+
+// ---------------------------------------------------------------- your own calculator
+{
+  const c = runCustom(EXAMPLE_CUSTOM);
+  eq("own calculator: tiles", c.tiles.map((t) => [t.k, t.text, t.unit, t.grade]), [["load", "0.5506", "mmol/g", "good"], ["n", "155", "\u00b5mol", undefined]]);
+  eq("own calculator: nothing missing", [c.missing, c.problem], [[], undefined]);
+  const blank = runCustom({ ...BLANK_CUSTOM });
+  eq("own calculator: asks for the empty boxes", [blank.missing, blank.tiles.map((t) => t.text)], [["m", "M", "V"], ["\u2013", "\u2013"]]);
+  const typo = runCustom({ inputs: [{ k: "m", u: "mg", v: 10 }], lines: "n = m / Mw -> mmol", show: ["n"] });
+  eq("own calculator: a name that is nowhere", typo.problem, "Line 1: \u201cMw\u201d is not an input and not calculated above.");
+  const bad = runCustom({ inputs: [{ k: "m", u: "mg", v: 10 }, { k: "V", u: "mL", v: 2 }], lines: "x = m + V", show: ["x"] });
+  eq("own calculator: mass plus volume is refused", !!bad.problem, true);
+  const txt = runCustom({ inputs: [{ k: "who", t: "text", v: "Ann" }, { k: "m", u: "g", v: 2 }], lines: "mg = m -> mg", show: ["mg"] });
+  eq("own calculator: text input stays out of the formulas", [txt.problem, txt.tiles[0].text], [undefined, "2000"]);
+  eq("own calculator: one line per formula line", runCustom(EXAMPLE_CUSTOM).rows.map((r) => r.line), [1, 2, 3, 4]);
+}
+
+// ---------------------------------------------------------------- optimisation (any table of experiments)
+{
+  // the model reproduces what it was trained on, and is unsure far away from it
+  const X = [[0], [1], [2], [3]], y = [-1.2, -0.4, 0.4, 1.2];
+  const g = fitGP(X, y, [false]);
+  eq("GP: fits", !!g, true);
+  if (g) {
+    const here = g.predict([0]), far = g.predict([9]);
+    eq("GP: close to a training point", Math.abs(here.mean - y[0]) < 0.5, true);
+    eq("GP: unknown level is uncertain", far.sd > here.sd, true);
+    eq("GP: a level it has never seen sits near the average", Math.abs(far.mean) < 0.6, true);
+  }
+  eq("GP: no improvement expected below the best", expectedImprovement(0, 0, 1) === 0, true);
+  eq("GP: improvement grows with uncertainty", expectedImprovement(0, 1, 0) > expectedImprovement(0, 0.5, 0), true);
+  eq("GP: leave-one-out", (looPredictions(X, y, [false]) ?? []).length, 4);
+  eq("GP: rmse", rmse([1, 2], [1, 3]), Math.sqrt(0.5));
+
+  eq("optimise: the whole space", space(OPT_EXAMPLE.factors ?? []).total, 36);
+  eq("optimise: a combination that cannot be run", !!excluded({ "Coupling agent": "EDC/HOBt", Base: "none", Temperature: "25" }, OPT_EXAMPLE.exclude), true);
+  eq("optimise: != also works", !!excluded({ T: "80" }, ["T!=120"]), true);
+  eq("optimise: results read from the table", measured(OPT_EXAMPLE).length, 6);
+
+  const s4 = suggest(OPT_EXAMPLE, 4);
+  eq("optimise: four suggestions", s4.picks.length, 4);
+  eq("optimise: two goals give the trade-off", s4.mode, "pareto");
+  const tried = new Set((OPT_EXAMPLE.runs ?? []).map((r) => JSON.stringify(r.f)));
+  eq("optimise: nothing already run is suggested", s4.picks.some((p) => tried.has(JSON.stringify(p.f))), false);
+  eq("optimise: nothing forbidden is suggested", s4.picks.some((p) => !!excluded(p.f, OPT_EXAMPLE.exclude)), false);
+  eq("optimise: cost of a suggestion is added up from the levels", s4.picks.every((p) => p.cost !== null), true);
+  eq("optimise: the trade-off front", pareto(OPT_EXAMPLE).filter((p) => p.front).length >= 2, true);
+
+  // a cost-type goal is known exactly, never guessed
+  const exact: OptData = { ...OPT_EXAMPLE, objectives: [{ name: "yield", goal: "max", unit: "%" }, { name: "cost", goal: "min", unit: "EUR/mmol", from: "cost" }] };
+  const se = suggest(exact, 3);
+  eq("optimise: a cost goal is exact", se.picks.every((p) => p.pred.cost && p.pred.cost.sd === 0 && Math.abs(p.pred.cost.mean - (p.cost ?? -1)) < 1e-9), true);
+
+  // fewer than three results: spread out, not guessed
+  const early = suggest({ ...OPT_EXAMPLE, runs: (OPT_EXAMPLE.runs ?? []).slice(0, 2) }, 4);
+  eq("optimise: the first runs are spread out", [early.mode, early.picks.length], ["explore", 4]);
+
+  // a made-up reaction where the ligand decides and the base does nothing
+  const mk = (): OptData => {
+    const ligs = ["none", "dppf", "XPhos", "BINAP"], bases = ["K2CO3", "Cs2CO3"], temps = ["60", "80", "100"];
+    const effect: Record<string, number> = { none: 5, dppf: 45, XPhos: 80, BINAP: 30 };
+    const runs = [];
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (const l of ligs) for (const b of bases) for (const t of temps) {
+      runs.push({ f: { Ligand: l, Base: b, Temperature: t }, y: { yield: Math.max(0, effect[l] + (Number(t) - 80) * 0.15 + (rnd() - 0.5) * 6) } });
+    }
+    return { type: "optimize", factors: [{ name: "Ligand", levels: ligs }, { name: "Base", levels: bases }, { name: "Temperature", unit: "C", levels: temps }], objectives: [{ name: "yield", goal: "max", unit: "%" }], runs };
+  };
+  const made = mk();
+  const imp = importance(made);
+  eq("optimise: what mattered can be judged", imp.ok, true);
+  const top = [...imp.list].sort((a, b) => b.share - a.share)[0];
+  eq("optimise: the factor that decides is found", top.factor, "Ligand");
+  eq("optimise: the factor that does nothing is last", [...imp.list].sort((a, b) => a.share - b.share)[0].factor, "Base");
+  eq("optimise: the best level of that factor", [...top.levels].sort((a, b) => (b.mean ?? -1) - (a.mean ?? -1))[0].name, "XPhos");
+  eq("optimise: the model's own error is reported", (imp.baseError ?? 9) < 20, true);
+
+  const rp = replay(made);
+  eq("optimise: the check against random orders runs", !!rp, true);
+  if (rp) {
+    eq("optimise: the curve has one point per experiment", [rp.bo.length, rp.random.length], [24, 24]);
+    eq("optimise: best so far never falls", rp.bo.every((v, i) => i === 0 || v >= rp.bo[i - 1] - 1e-9), true);
+    eq("optimise: on this made-up reaction the model beats random", rp.ahead > 0, true);
+    eq("optimise: the verdict is written out", rp.verdict.length > 20, true);
+  }
+
+  eq("optimise: a small space is better screened than optimised", advice({ type: "optimize", factors: [{ name: "Base", levels: ["a", "b"] }, { name: "T", levels: ["1", "2"] }], runs: [] }).some((a) => a.k === "warn" && /screen/i.test(a.t)), true);
+  eq("optimise: asks for a repeat", advice(made).some((a) => /twice/i.test(a.t)), true);
+  eq("optimise: the table can be exported", optCsv(OPT_EXAMPLE).split("\n").length, 7);
+  eq("optimise: an empty block only asks for the factors", suggest({ type: "optimize" }, 3).picks.length, 0);
+}
+
+// ---------------------------------------------------------------- notebook: cost and solvents
+{
+  eq("solvent guide: by abbreviation", [solventInfo("DCM")?.name, solventInfo("DCM")?.rank], ["Dichloromethane", "hazardous"]);
+  eq("solvent guide: written with a note", solventInfo("THF (anhydrous)")?.name, "THF");
+  eq("solvent guide: dry DMF", solventInfo("dry DMF")?.rank, "hazardous");
+  eq("solvent guide: a good one", solventInfo("EtOAc")?.rank, "recommended");
+  eq("solvent guide: not in the guide", solventInfo("ionic liquid X"), null);
+  eq("solvent guide: a mixture", solventsIn("EtOAc / hexane").map((x) => x.info?.name), ["Ethyl acetate", "Hexane"]);
+  eq("solvent guide: every entry has its three scores", CHEM21.every((x) => x.s >= 1 && x.s <= 10 && x.h >= 1 && x.h <= 10 && x.e >= 1 && x.e <= 10), true);
+  eq("solvent guide: four rankings only", [...new Set(CHEM21.map((x) => x.rank))].sort().join(","), "hazardous,highly hazardous,problematic,recommended");
+
+  const exp: ElnData = {
+    solvent: "DCM",
+    reactants: [
+      { name: "alcohol", smiles: "CC(O)c1ccccc1", mmol: 1, eq: 1, is_limiting: true, price: 2 },
+      { name: "TsCl", smiles: "Cc1ccc(S(Cl)(=O)=O)cc1", eq: 1.2, price: 0.5 },
+      { name: "DCM", role: "solvent", volume: 5, price_ml: 0.04 },
+      { name: "pyridine", eq: 2, mw: 79.1, density: 0.98 },
+    ],
+    products: [{ name: "tosylate", smiles: "CC(OS(=O)(=O)c1ccc(C)cc1)c1ccccc1", mass_isolated: 200 }],
+  };
+  const c = calculateEln(exp);
+  const money = costs(exp, c);
+  // alcohol 122.17 mg -> 0.244 ; TsCl 228.7 mg -> 0.114 ; DCM 5 mL -> 0.20
+  eq("notebook: what the experiment cost", Math.abs((money.total ?? 0) - (0.12217 * 2 + 0.22875 * 0.5 + 0.2)) < 0.01, true);
+  eq("notebook: cost per gram of product", Math.abs((money.perGram ?? 0) - (money.total ?? 0) / 0.2) < 1e-6, true);
+  eq("notebook: says which price is missing", money.missing, ["pyridine"]);
+  eq("notebook: no prices, no number", costs({ reactants: [{ name: "x", mmol: 1, mw: 100 }] }, calculateEln({ reactants: [{ name: "x", mmol: 1, mw: 100 }] })).total, null);
+  eq("notebook: the solvent worth replacing", [worstSolvent(exp)?.name, worstSolvent(exp)?.rank], ["Dichloromethane", "hazardous"]);
+  eq("notebook: and what to use instead", !!worstSolvent(exp)?.better, true);
+  eq("notebook: the solvents of the experiment", solventsOf(exp).map((x) => x.info?.name ?? x.written), ["Dichloromethane"]);
+  eq("notebook: a clean experiment has no warning", worstSolvent({ solvent: "water" })?.rank, "recommended");
 }
 
 void openExportTests().catch((e) => { fails++; console.log("FAIL open export", e); }).then(officeTests).catch((e) => { fails++; console.log("FAIL office", e); }).then(listTests).catch((e) => { fails++; console.log("FAIL lists", e); }).then(() => {

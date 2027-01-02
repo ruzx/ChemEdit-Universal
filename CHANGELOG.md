@@ -2,6 +2,32 @@
 
 How to use everything: [ChemEdit guide](https://ruzx.github.io/chemedit-guide/). Earlier versions: [releases](https://github.com/ruzx/ChemEdit-Universal/releases).
 
+## 1.13.1
+
+- **No warnings in Obsidian's code check.** All errors and warnings that the check can show are fixed. `tools/obsidian-check` repeats the check on your computer.
+- **Changed**: ChemEdit no longer starts the separate program xtb, and no longer reads or writes files outside the vault. For a calculation in a solvent it makes the file and the command, and you run them yourself. The built-in GFN2-xTB (in vacuum) works as before.
+- Pictures of the 3D view in the README.
+
+## 1.13.0
+
+- **Your own calculators**: a `chem-calc` block with `type: custom` is a calculator you write yourself — boxes at the top, your formula lines below, results as tiles. It uses the same formula language as `chem-units`, so units convert and errors (±) carry through. *Save to my calculators* keeps it as a note in the new `calcFolder` setting (`ChemEdit/Calculators`), and saved ones then appear in *Insert calculator*, in the Lab page under "Mine", and in the command palette.
+- **Optimisation without a plate**: the new `type: optimize` block takes any table of experiments — factors, what you ran, what you got — and suggests what to run next. The Gaussian process and expected improvement that were locked inside the HTE plate are now shared code (`src/chem/gp.ts`), so both use the same model.
+- **More than yield**: give it several goals (yield, cost, waste, purity) and the suggestions cover the trade-off instead of chasing one number, by random-weight Chebyshev scalarisation (ParEGO). The trade-off front is listed. A goal marked `from: cost` is added up from the `cost:` of the chosen levels, so it is known exactly and never guessed. *Prefer cheap experiments* divides the expected gain by the cost.
+- **Combinations you cannot run** are written as `Ligand=none & Base=Et3N`, and are never suggested.
+- **It says when it is the wrong tool**: when the whole space fits in your budget it tells you to screen it; it reports its own leave-one-out error; it says when to stop; and *Would picking at random have done as well?* replays the rule over the experiments you already ran and compares it with 200 random orders. That check can say the model did no better — and it does say so.
+- **What mattered**: each factor gets a share, measured by how much worse the model predicts without it, with the mean of every level beside it.
+- **Notebook: what it cost.** Write `price:` (per gram) or `price_ml:` on a compound and the experiment shows its cost and the cost per gram of product. Compounds without a price are named, nothing is guessed.
+- **Notebook: the solvent.** The solvent is ranked by the CHEM21 guide (Prat et al., *Green Chem.* 2016, **18**, 288) — recommended, problematic, hazardous or highly hazardous, with its safety/health/environment scores — and the hazardous ones come with the usual greener replacement.
+- `%`, `ppm` and `ppb` are now units, so `y = n_p/n_lim -> %` works in formulas.
+
+## 1.12.0
+
+- **3D on the Canvas**: select a card with a structure and press the new **3D** button (cube) in the ChemEdit toolbar, or right-click → *Show in 3D beside it*. The 3D picture fills its own card. Click the card once, then drag in it to turn the structure; its top bar moves the card. See `docs/canvas-3d.md`.
+- Works for ChemEdit drawings (`.svg`), structure files, SMILES and structure blocks, and also for names when online name lookup is on. With nothing selected, you draw a new structure. Files with 3D coordinates (`.xyz`, `.cif`, `.pdb` …) fill their card too.
+- *Keep this view in the card* (the "…" menu) saves the turn, zoom and look. The ```chem3d block has two new option lines for it, `turn:` and `zoom:`.
+- 3D pictures on the Canvas are sharp at every zoom, and use less memory when zoomed out.
+- **Fixed, Canvas**: editing a `.mol` file with 3D coordinates would have replaced them with a flat drawing. Now a copy is edited.
+
 ## 1.11.0
 
 - **Own quantum chemistry in the 3D view**: ChemEdit now has its own GFN2-xTB calculation, so you need no other program. The "…" menu optimizes a shape, ranks all shapes, and gives free energies. It knows H to Rn, also metals, boron and radicals, and works on phones too. It runs in the background: the window does not freeze, and there is a *Stop* button.
