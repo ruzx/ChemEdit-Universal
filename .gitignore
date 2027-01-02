@@ -158,7 +158,3 @@ tools/share-viewer/out/
 
 
 ignore/
-
-# report of the Obsidian check
-tools/obsidian-check/report.txt
-tools/obsidian-check/package-lock.json

@@ -1,6 +1,6 @@
 {
   "name": "chemedit-universal",
-  "version": "1.13.1",
+  "version": "1.13.3",
   "description": "Chemical structure editor and lab workspace (ELN, inventory, LIMS) for Obsidian",
   "main": "main.js",
   "scripts": {

@@ -2,9 +2,14 @@
 
 How to use everything: [ChemEdit guide](https://ruzx.github.io/chemedit-guide/). Earlier versions: [releases](https://github.com/ruzx/ChemEdit-Universal/releases).
 
+## 1.13.3
+
+- **Fixed, Canvas**: a new 3D card shows the structure at once. Before, it showed its text until you clicked outside the card.
+- The last warning of Obsidian's code check is fixed.
+
 ## 1.13.1
 
-- **No warnings in Obsidian's code check.** All errors and warnings that the check can show are fixed. `tools/obsidian-check` repeats the check on your computer.
+- **No warnings in Obsidian's code check.** All errors and warnings that the check can show are fixed.
 - **Changed**: ChemEdit no longer starts the separate program xtb, and no longer reads or writes files outside the vault. For a calculation in a solvent it makes the file and the command, and you run them yourself. The built-in GFN2-xTB (in vacuum) works as before.
 - Pictures of the 3D view in the README.
 
