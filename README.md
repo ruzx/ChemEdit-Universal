@@ -76,7 +76,8 @@ Double-click a structure in a note to edit it. The [guide](https://ruzx.github.i
 
 ### Lab and planning
 
-- Inventory from one `.csv`, `.xlsx` or `.dwar` file, searched by substructure, text, CAS number, formula or mass.
+- Inventory from one `.csv`, `.xlsx` or `.dwar` file, searched by substructure, similarity, SMARTS pattern, text, CAS number, formula or mass.
+- 3D: turn any structure, find its lowest-energy shape (MMFF94) and save it as `.xyz`. Its own GFN2-xTB quantum chemistry gives better energies and free energies, also for metal complexes, without any other program; with the free program xtb installed, also in a solvent.
 - Status board, compounds, orders, equipment and protocols.
 - Synthesis plans and route maps, 25 calculators, HTE plates and NMR prediction.
 
@@ -120,12 +121,13 @@ ChemEdit collects no data and has no telemetry. Drawing, calculations, the lab n
 - **Unsaved drawings** are kept in Obsidian's local storage on this device (the last five), not in the vault and not in Sync.
 - **Vault access:** the Lab, galleries and route maps list files in the folders you configure, to find structures, experiments and records. Notes are modified only by your own actions, such as saving a structure, an ELN edit, a status change or editing a plan.
 - **Clipboard:** written only when you press a Copy button. The editor reads the clipboard only when you paste into it. `Ctrl/Cmd+V` in a note looks for a ChemDraw drawing (can be turned off).
+- **Other programs:** if you have the free program xtb, a solvent is chosen, and you click a *GFN2-xTB* entry in a 3D view, ChemEdit starts that program on your computer (desktop only), with one temporary folder that is removed afterwards. Nothing else is ever started.
 - **Photos:** the experiment code is read on your device by a small network inside the plugin. No picture is sent anywhere. The network was trained on NIST handwriting (EMNIST); see `tools/code-reader`.
 
 ## Known limitations
 
 - Cage and highly bridged polycycles (cubane, morphine) lay out with some distortion. Fused, spiro and simple bridged systems are fine. **Clean** or manual moves fix most cases.
-- Not yet: writing binary CDX, InChI/InChIKey, SMARTS/query atoms, brackets/polymers, 3D conformers (SMILES→3D), inline `$smiles=` structures while you edit (they are drawn in reading view).
+- Not yet: writing binary CDX, InChI/InChIKey, SMARTS/query atoms, brackets/polymers, inline `$smiles=` structures while you edit (they are drawn in reading view).
 - CDXML import covers atoms, bonds, stereo, charges, isotopes, nicknames, text, arrows and plus signs. Some exotic objects (shapes, orbitals, tables) are skipped.
 - ChemDraw drawings that were pasted into Office as plain pictures usually cannot be opened.
 - `.mnova` files are view only. Spectra whose raw data is not inside the file show as a peak list.

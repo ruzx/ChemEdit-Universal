@@ -3,25 +3,16 @@
 import { App, Editor, FileView, MarkdownView, Modal, Notice, Setting, TFile, WorkspaceLeaf, normalizePath } from "obsidian";
 import type ChemEditPlugin from "./main";
 import type { ChemDoc } from "../chem/model";
-import { parseAny, formatForExtension, serialize, docToSmiles } from "../chem/index";
-import { parseCdx } from "../chem/cdx";
+import { formatForExtension, serialize, docToSmiles } from "../chem/index";
 import { drawingsInOffice, OFFICE_EXT, type OfficeDrawing } from "../chem/office";
 import { setSvg } from "../render/dom";
 import { errMsg } from "../chem/util";
 import { logError } from "./feedback";
+import { freePath, readDrawing } from "./vaultread";
+export { freePath, readDrawing, readStructureText } from "./vaultread";
 
 export const CDX_VIEW_TYPE = "chemedit-cdx-view";
 export const isOfficeFile = (name: string) => OFFICE_EXT.includes((name.split(".").pop() ?? "").toLowerCase());
-const isCdxFile = (f: TFile) => f.extension.toLowerCase() === "cdx";
-
-/** The drawing in a structure file. */
-export async function readDrawing(app: App, file: TFile): Promise<ChemDoc> {
-  return isCdxFile(file) ? parseCdx(await app.vault.readBinary(file)) : parseAny(await app.vault.read(file), formatForExtension(file.extension));
-}
-/** The same as text: a .cdx file as the CDXML it stands for. */
-export async function readStructureText(app: App, file: TFile): Promise<string> {
-  return isCdxFile(file) ? serialize(parseCdx(await app.vault.readBinary(file)), "cdxml") : app.vault.cachedRead(file);
-}
 
 /** Why an edited drawing cannot be written back into this kind of file; null when it can. */
 export function readOnlyReason(ext: string): string | null {
@@ -36,13 +27,6 @@ export function textForFile(doc: ChemDoc, ext: string): string {
   return f === "smiles" ? docToSmiles(doc) + "\n" : serialize(doc, f === "auto" ? "mol" : f);
 }
 
-/** A path that does not exist yet: "a.cdxml", "a 2.cdxml", … */
-export function freePath(app: App, folder: string, stem: string, ext: string): string {
-  const base = (folder && folder !== "/" ? folder.replace(/\/+$/, "") + "/" : "") + stem;
-  let path = normalizePath(`${base}.${ext}`);
-  for (let n = 2; app.vault.getAbstractFileByPath(path); n++) path = normalizePath(`${base} ${n}.${ext}`);
-  return path;
-}
 /** Edit a file that is only read: a .cdxml copy next to it is made and opened. */
 export async function editCopy(app: App, file: TFile): Promise<void> {
   try {

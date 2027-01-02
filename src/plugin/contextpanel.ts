@@ -39,6 +39,9 @@ const SECTIONS: Array<{ id: string; title: string }> = [
   { id: "actions", title: "Actions" },
 ];
 
+/** Obsidian keeps this per device; the desktop app may not have it. */
+type DeviceStore = { loadLocalStorage?: (key: string) => unknown; saveLocalStorage?: (key: string, data: unknown) => void };
+
 export class ContextPanel {
   private exps: ExpInput[] | null = null;
   private graph: SynthGraph | null = null;
@@ -53,9 +56,9 @@ export class ContextPanel {
   }
 
   private readClosed(): string[] {
-    try { return JSON.parse(window.localStorage.getItem("ce.ctxClosed") ?? "[]") as string[]; } catch { return []; }
+    try { const v = (this.plugin.app as DeviceStore).loadLocalStorage?.("chemedit-context-closed"); return Array.isArray(v) ? v as string[] : []; } catch { return []; }
   }
-  private saveClosed() { try { window.localStorage.setItem("ce.ctxClosed", JSON.stringify([...this.closed])); } catch { /* private mode */ } }
+  private saveClosed() { try { (this.plugin.app as DeviceStore).saveLocalStorage?.("chemedit-context-closed", [...this.closed]); } catch { /* private mode */ } }
 
   /** the vault changed: forget what was read, the next show() reads again */
   invalidate() { this.exps = null; this.graph = null; this.shelfCache = null; }

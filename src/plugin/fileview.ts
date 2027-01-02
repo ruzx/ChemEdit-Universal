@@ -8,6 +8,10 @@ import { errMsg } from "../chem/util";
 import { readClip } from "./clipboard";
 import { DraftKeeper } from "./drafts";
 import { logError } from "./feedback";
+import { editCopy } from "./chemfiles";
+import { Model3DView } from "./view3d";
+import { tab3D } from "./show3d";
+import { fileModels, FileModels } from "../chem/coords3d";
 
 export const CHEM_VIEW_TYPE = "chemedit-file-view";
 
@@ -15,6 +19,10 @@ export class ChemFileView extends TextFileView {
   private editor: ChemEditor | null = null;
   private loading = false;
   private records: SdfRecord[] | null = null;
+  /** records were added or edited here; until then the file keeps its own text, 3D coordinates included */
+  private recordsChanged = false;
+  /** a file with real 3D coordinates is shown in 3D and never written */
+  private view3d: Model3DView | null = null;
   /** unsaved edits (only when autosave is off for this file) */
   private ceDirty = false;
   private ceSaving = false;
@@ -38,7 +46,7 @@ export class ChemFileView extends TextFileView {
   }
   /** Write the drawing to the file now (Ctrl/⌘+S, the save button, or the "Save structure file" command). */
   async saveNow() {
-    if (!this.editor || this.records) return;
+    if (!this.editor || this.records || this.view3d) return;
     this.ceSaving = true;
     try { this.data = this.getViewData(); await this.save(); } finally { this.ceSaving = false; }
     this.setDirty(false);
@@ -50,7 +58,8 @@ export class ChemFileView extends TextFileView {
   private get ext() { return (this.file?.extension ?? "mol").toLowerCase(); }
 
   getViewData(): string {
-    if (this.records) return writeSdf(this.records);
+    if (this.view3d) return this.data;
+    if (this.records) return this.recordsChanged ? writeSdf(this.records) : this.data;
     if (!this.editor) return this.data;
     // autosave off: the file keeps its last saved text until you save explicitly
     if (this.ceManual && !this.ceSaving) return this.data;
@@ -65,7 +74,19 @@ export class ChemFileView extends TextFileView {
 
   setViewData(data: string, clear: boolean): void {
     this.data = data;
-    if (this.ext === "sdf" || this.ext === "sd") { this.renderSdf(data); return; }
+    this.view3d?.destroy(); this.view3d = null;
+    this.contentEl.removeClass("ce-3d-file");
+    if (this.ext === "sdf" || this.ext === "sd") { this.recordsChanged = false; this.renderSdf(data); return; }
+    if (this.plugin.settings.files3d !== "never") {
+      let models: FileModels | null = null;
+      try { models = fileModels(data, this.ext); } catch { /* the drawing below says what is wrong */ }
+      if (models) {
+        this.editor?.destroy(); this.editor = null;
+        this.setDirty(false);
+        this.view3d = tab3D(this.plugin, this.contentEl, models, () => { if (this.file) void editCopy(this.app, this.file); });
+        return;
+      }
+    }
     this.loading = true;
     if (!this.editor || clear) {
       this.editor?.destroy();
@@ -123,15 +144,15 @@ export class ChemFileView extends TextFileView {
       const fields = card.createDiv({ cls: "ce-sdf-fields" });
       for (const [k, v] of Object.entries(r.fields).slice(0, 6)) fields.createDiv({ text: `${k}: ${v}` });
       card.title = "Double-click to edit · right-click: copy SMILES";
-      card.addEventListener("dblclick", () => this.plugin.openEditor(r.doc, (res) => { recs[i] = { ...r, doc: res.doc }; this.requestSave(); this.renderSdf(this.getViewData()); }, { title: `Edit ${r.name}` }));
+      card.addEventListener("dblclick", () => this.plugin.openEditor(r.doc, (res) => { recs[i] = { ...r, doc: res.doc }; this.recordsChanged = true; this.requestSave(); this.renderSdf(this.getViewData()); }, { title: `Edit ${r.name}` }));
       card.addEventListener("contextmenu", (e) => { e.preventDefault(); void navigator.clipboard.writeText(docToSmiles(r.doc)).then(() => new Notice("SMILES copied")); });
       cards.push({ el: card, text: (r.name + " " + Object.entries(r.fields).map(([k, v]) => k + " " + v).join(" ")).toLowerCase() });
     });
     search.addEventListener("input", () => { const q = search.value.toLowerCase(); for (const c of cards) c.el.toggleClass("ce-hidden", !c.text.includes(q)); });
-    add.onclick = () => this.plugin.openEditor(null, (res) => { recs.push({ doc: res.doc, name: `Record ${recs.length + 1}`, fields: {} }); this.requestSave(); this.renderSdf(this.getViewData()); }, { title: "New SDF record", saveLabel: "Add" });
+    add.onclick = () => this.plugin.openEditor(null, (res) => { recs.push({ doc: res.doc, name: `Record ${recs.length + 1}`, fields: {} }); this.recordsChanged = true; this.requestSave(); this.renderSdf(this.getViewData()); }, { title: "New SDF record", saveLabel: "Add" });
   }
 
-  clear(): void { this.records = null; this.editor?.setDoc("", false); }
+  clear(): void { this.records = null; this.view3d?.destroy(); this.view3d = null; this.editor?.setDoc("", false); }
 
   async onUnloadFile(file: TFile) {
     if (this.ceDirty) {
@@ -144,6 +165,7 @@ export class ChemFileView extends TextFileView {
   }
 
   async onClose() {
+    this.view3d?.destroy(); this.view3d = null;
     this.editor?.destroy();
     this.editor = null;
   }

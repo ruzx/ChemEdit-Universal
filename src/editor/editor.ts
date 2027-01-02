@@ -8,7 +8,10 @@ import { isElement, periodicLayout } from "../chem/elements";
 import { cleanComponents, freeDirection, polyRadius } from "../chem/layout";
 import { parseAny, docToSmiles, docToMolfile, docToNative, formatForExtension, writeCdxml, writeRxn, writeKet, docToSdf, serialize } from "../chem/index";
 import { analyse } from "../chem/analysis";
-import { arrange, arrangeCount, type Arrange } from "../chem/align";
+import { arrange, arrangeCount, besideArrow, type Arrange } from "../chem/align";
+import { addLegend, atomMark, bondMark, clearMarks, type Mark, MARKS, setMark } from "../chem/marks";
+import { turnToMatch } from "../chem/match";
+import { isMetalEl } from "../chem/check";
 import { checkDrawing, type Problem } from "../chem/check";
 import { svgToPngBlob } from "../render/png";
 import { PopupMenu, MenuEntry } from "./menu";
@@ -584,7 +587,7 @@ export class ChemEditor {
       if (a) {
         const r = row();
         for (const el of ["C", "N", "O", "S", "P", "F", "Cl", "Br", "I", "H", "B", "Si"]) {
-          chip(r, el, `Make this atom ${el}`, () => this.mutate(() => { a.el = el; delete a.label; delete a.expand; delete a.hCount; delete a.isotope; }), { on: a.el === el && !a.label, cls: `ce-elbtn ce-el-${el}` });
+          chip(r, el, `Make this atom ${el}`, () => this.mutate(() => { a.el = el; delete a.oxid; delete a.label; delete a.expand; delete a.hCount; delete a.isotope; }), { on: a.el === el && !a.label, cls: `ce-elbtn ce-el-${el}` });
         }
         chip(r, "+", "Charge +1", () => this.mutate(() => { a.charge = (a.charge ?? 0) + 1; }));
         chip(r, "−", "Charge −1", () => this.mutate(() => { a.charge = (a.charge ?? 0) - 1; }));
@@ -653,7 +656,7 @@ export class ChemEditor {
 
   private atomMenu(id: number, cx: number, cy: number): MenuEntry[] {
     const a = getAtom(this.doc, id)!;
-    const setEl = (el: string) => () => this.mutate(() => { a.el = el; delete a.label; delete a.expand; delete a.hCount; delete a.isotope; });
+    const setEl = (el: string) => () => this.mutate(() => { a.el = el; delete a.oxid; delete a.label; delete a.expand; delete a.hCount; delete a.isotope; });
     const els = ["C", "H", "N", "O", "S", "P", "F", "Cl", "Br", "I", "B", "Si", "Se", "Li", "Na", "K", "Mg", "Zn", "Cu", "Pd", "Pt", "Sn"];
     const iso: Record<string, number[]> = { H: [2, 3], C: [13, 14], N: [15], O: [17, 18], F: [18], S: [34], Cl: [37] };
     const entries: MenuEntry[] = [
@@ -666,6 +669,10 @@ export class ChemEditor {
       { label: "Hydrogens", submenu: [{ label: "Automatic", checked: a.hCount === undefined, action: () => this.mutate(() => { delete a.hCount; }) }, ...[0, 1, 2, 3].map((h) => ({ label: String(h), checked: a.hCount === h, action: () => this.mutate(() => { a.hCount = h; }) }))] },
       { label: "Isotope", submenu: [{ label: "Natural", checked: !a.isotope, action: () => this.mutate(() => { delete a.isotope; }) }, ...(iso[a.el] ?? []).map((m) => ({ label: `${m}${a.el}${a.el === "H" && m === 2 ? " (D)" : ""}`, checked: a.isotope === m, action: () => this.mutate(() => { a.isotope = m; }) }))] },
       { label: "Radical", checked: !!a.radical, action: () => this.mutate(() => { a.radical = a.radical ? 0 : 1; if (!a.radical) delete a.radical; }) },
+    );
+    if (isMetalEl(a) && !a.label) entries.push({ label: "Oxidation state", submenu: [{ label: "Not shown", checked: !a.oxid, action: () => this.mutate(() => { delete a.oxid; }) }, ...["0", "I", "II", "III", "IV", "V", "VI"].map((v) => ({ label: `${a.el}(${v})`, checked: a.oxid === v, action: () => this.mutate(() => { a.oxid = v; delete a.cdLabel; }) }))] });
+    entries.push(
+      { label: "Mark as", submenu: this.markMenu(new Set([id]), ["directing", "partner", "metal", "spectator"], atomMark(a)) },
       "-",
       { label: "Attach", submenu: [
         { label: "Methyl", action: () => this.attachGroup(id, "C") }, { label: "OH", action: () => this.attachGroup(id, "O") },
@@ -696,6 +703,7 @@ export class ChemEditor {
     if (b.order === 2) entries.push({ label: "Double bond position", submenu: ([[undefined, "Automatic"], [1, "Left"], [2, "Centred"], [-1, "Right"]] as Array<[Bond["dbl"], string]>).map(([v, l]) => ({ label: l, checked: (b.dbl ?? undefined) === v, action: () => this.mutate(() => { if (v === undefined) delete b.dbl; else b.dbl = v; }) })) });
     entries.push(
       "-",
+      { label: "Mark as", submenu: this.markMenu(new Set([id]), ["new", "ring", "directing", "partner", "spectator"], bondMark(b)) },
       { label: "Fuse ring", submenu: [[3, false], [4, false], [5, false], [6, false], [6, true], [7, false]].map(([n, ar]) => ({ label: ar ? "Benzene" : `${n}-membered`, action: () => { const pl = this.ringPlacement(n as number, { t: "bond", id }, this.pointer); if (pl) this.mutate(() => this.commitRing(pl, ar as boolean)); } })) },
       { label: "Select fragment", action: () => this.selectFragment(b.a) },
       "-",
@@ -729,6 +737,8 @@ export class ChemEditor {
       { label: "Flip vertical", action: () => this.flip(false) },
       { label: "Rotate", submenu: [{ label: "90° clockwise", action: () => this.rotateBy(90) }, { label: "90° counter-clockwise", action: () => this.rotateBy(-90) }, { label: "180°", action: () => this.rotateBy(180) }] },
       { label: "Line up", submenu: this.arrangeMenu() },
+      { label: "Turn to match the left one", action: () => this.turnToMatch() },
+      { label: "Mark as", submenu: this.markMenu(new Set(this.sel), ["new", "next", "ring", "directing", "partner", "metal", "spectator"]) },
       { label: "Clean up selection", action: () => this.clean() },
       { label: "Abbreviate groups", action: () => this.abbreviate() },
       { label: "Expand abbreviations", action: () => this.expandLabels() },
@@ -736,6 +746,27 @@ export class ChemEditor {
       { label: "Analysis of selection", action: () => { this.analysisOn = false; this.toggleAnalysis(); } },
       { label: "Deselect", action: () => { this.sel.clear(); this.renderOverlay(); } },
     ];
+  }
+
+  /** What atoms and bonds do in a step, shown by colour (chem/marks.ts). */
+  private markMenu(ids: Set<number>, kinds: Mark[], now: Mark | null = null): MenuEntry[] {
+    const attempt = (run: (d: ChemDoc) => string) => () => {
+      const why = run(cloneDoc(this.doc)); // first on a copy: a mark that does not fit leaves no step in the history
+      if (why) { this.toast(why); return; }
+      this.mutate(() => { run(this.doc); });
+    };
+    return [
+      ...kinds.map((k) => ({ label: MARKS[k].name, checked: now === k, action: attempt((d) => setMark(d, ids, k)) })),
+      "-",
+      { label: "Remove marks", action: attempt((d) => { clearMarks(d, ids); return ""; }) },
+      { label: "Add a legend", action: attempt((d) => (addLegend(d) ? "" : "There are no marks yet")) },
+    ];
+  }
+
+  private turnToMatch() {
+    const sel = new Set(this.sel), test = turnToMatch(cloneDoc(this.doc), sel);
+    if (test.note) { this.toast(test.note); return; }
+    this.mutate(() => { turnToMatch(this.doc, sel); });
   }
 
   private arrangeMenu(): MenuEntry[] {
@@ -1133,8 +1164,8 @@ export class ChemEditor {
       o.push(`<text x="${last.x * BL + 8}" y="${last.y * BL - 8}" font-size="${12 / z}" fill="${acc}" font-family="sans-serif">${pts.length - 1}</text>`);
     }
     if (d?.k === "arrow" && d.moved) {
-      const e = this.arrowEnd(d.start, d.cur);
-      ghost([d.start, e], false);
+      const a = this.levelled(d.start, this.arrowEnd(d.start, d.cur));
+      ghost([{ x: a.x1, y: a.y1 }, { x: a.x2, y: a.y2 }], false);
     }
     if (!d && this.tool.k === "ring" && this.hoverPointValid) {
       const pl = this.ringPlacement(this.tool.n, this.hover, this.pointer);
@@ -1463,6 +1494,9 @@ export class ChemEditor {
       case "move":
         if (d.moved) {
           this.mergeMoved(d.ids);
+          // an arrow that was moved with its text, and nothing else
+          const moved = this.doc.arrows.filter((r) => d.ids.has(r.id));
+          if (moved.length === 1 && !this.doc.atoms.some((a) => d.ids.has(a.id))) { const by = besideArrow(this.doc, moved[0], 0.25); if (by) translateDoc(this.doc, by.x, by.y, d.ids); }
           this.pushUndo(d.snap);
           this.changed();
         }
@@ -1556,8 +1590,8 @@ export class ChemEditor {
       }
       case "arrow": {
         this.mutate(() => {
-          if (!d.moved) this.doc.arrows.push({ id: newId(this.doc), x1: d.start.x - 1.25, y1: d.start.y, x2: d.start.x + 1.25, y2: d.start.y, kind: this.arrowKind });
-          else { const e2 = this.arrowEnd(d.start, d.cur); this.doc.arrows.push({ id: newId(this.doc), x1: d.start.x, y1: d.start.y, x2: e2.x, y2: e2.y, kind: this.arrowKind }); }
+          const a = d.moved ? this.levelled(d.start, this.arrowEnd(d.start, d.cur)) : this.levelled({ x: d.start.x - 1.25, y: d.start.y }, { x: d.start.x + 1.25, y: d.start.y });
+          this.doc.arrows.push({ id: newId(this.doc), ...a, kind: this.arrowKind });
         });
         return;
       }
@@ -1906,6 +1940,12 @@ export class ChemEditor {
     if (snap) ang = Math.round(ang / (15 * DEG)) * 15 * DEG;
     const L = Math.max(0.8, Math.hypot(cur.x - start.x, cur.y - start.y));
     return { x: start.x + Math.cos(ang) * L, y: start.y + Math.sin(ang) * L };
+  }
+
+  /** A level or upright arrow close to the middle of the structure beside it goes exactly there. */
+  private levelled(p: P, q: P) {
+    const a = { x1: p.x, y1: p.y, x2: q.x, y2: q.y }, by = besideArrow(this.doc, a);
+    return by ? { x1: p.x + by.x, y1: p.y + by.y, x2: q.x + by.x, y2: q.y + by.y } : a;
   }
 
   private chainPoints(d: { atom: number | null; p: P; cur: P }): P[] {

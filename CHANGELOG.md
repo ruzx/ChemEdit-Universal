@@ -2,6 +2,75 @@
 
 How to use everything: [ChemEdit guide](https://ruzx.github.io/chemedit-guide/). Earlier versions: [releases](https://github.com/ruzx/ChemEdit-Universal/releases).
 
+## 1.11.0
+
+- **Own quantum chemistry in the 3D view**: ChemEdit now has its own GFN2-xTB calculation, so you need no other program. The "…" menu optimizes a shape, ranks all shapes, and gives free energies. It knows H to Rn, also metals, boron and radicals, and works on phones too. It runs in the background: the window does not freeze, and there is a *Stop* button.
+- Its energies are the same as those of the reference program tblite (to 0.000001 Hartree), and its shapes and free energies agree with the program xtb. It calculates **in vacuum**. For solvents the program xtb is still used, when you have it.
+- **Fixed**: the 3D view said "a stereocentre turned over" when a metal complex changed from tetrahedral to square planar.
+- The code follows the official lint rules of Obsidian. The 3D, mass-cut and property tools are now one shared part, also used by ChemEdit with Ketcher and by the web and desktop app.
+
+## 1.10.0
+
+- **Chemistry marks** in the editor: right-click → *Mark as* → new bond, forms next, new ring, directing group, coupling partner, metal or spectator. *Add a legend* writes the names under the drawing. ChemDraw shows the same, because the marks are saved as colours in `.cdxml`. They never change the molecule.
+- **Oxidation state** of a metal: right-click the metal → *Oxidation state* → for example Pd(II), drawn as a superscript.
+- **Turn to match the left one**: select two or more structures, right-click. Each is turned until the part it shares with the left one lies the same way. Stereocentres stay as they are.
+- **Arrows snap** to the middle of the structure beside them.
+- **xtb in the 3D view** (desktop, optional): if you have the free quantum-chemistry program xtb, the "…" menu optimizes a shape in a solvent, and ranks all shapes by energy or free energy. It also works for metal complexes, boron and radicals. Settings: *xtb program*. See `docs/3d-preview.md`.
+- **Fixed, CDXML files**: filled and dashed curves, arrowheads on curves, and curves that lie on a coloured panel are now drawn as in ChemDraw. Labels that another program placed by their left end no longer stand apart from their bond.
+- **Fixed**: an unknown group (`*`) was treated as a carbon in 3D energies.
+- A SMILES or Molfile block is saved as a ChemEdit drawing when you add marks, colours or an oxidation state, so they are not lost.
+
+## 1.9.0
+
+- **Real 3D shapes**: a shape made from a drawing is now optimized with the MMFF94 force field instead of only estimated. Its energies are the same as RDKit's for all 1,522 molecules of the official test set.
+- **Find the best shape**: a new button in the 3D view looks for the lowest-energy shape and the others near it. Arrows step through them, with the energy and the share at 25 °C, and *Save all shapes (.xyz)* puts them in one file.
+- **Optimize a 3D file**: the "…" menu of an `.xyz`, `.mol` or other 3D file with hydrogens takes it to the nearest energy minimum. Your file is not changed.
+- **SMARTS patterns** in the lab search and the inventory, for example `smarts:[NX3;H2]`.
+- **Similar structure**: a third way to search by structure, the most similar first.
+- **Fixed**: a ```chem3d block in a note showed an empty picture.
+- **Fixed**: some crowded stereocentres came out squashed in 3D.
+- Setting *Optimize 3D shapes* brings the quick estimate back. What the energies mean and do not mean: `docs/3d-preview.md`.
+- The MMFF94 numbers come from Merck's published tables by way of RDKit (BSD licence): `docs/third-party.md`.
+
+## 1.8.0
+
+- **Important correction, 3D from a drawing**: since 1.6.0 the estimated shape of a chiral molecule was its **mirror image** (L-alanine was shown, and copied as XYZ or 3D Molfile, as D-alanine). It is now the molecule you drew. Files with their own coordinates were always right, and so were flat drawings. If you gave coordinates of a chiral molecule copied from 1.6.0 or 1.7.0 to another program, copy them again.
+- **Donor bonds in SMILES**: `->` and `<-`, for example `c1ccn(->[Pd])cc1` or `Cl[Pd]1(Cl)<-NCCN->1`, are read and written. The donor keeps its own valence, so no hydrogens are lost. Kept in Molfile (bond type 9), CDXML, KET and ChemEdit drawings.
+- **Save and convert 3D files**: the "…" menu of a 3D picture saves `.xyz`, 3D `.mol`, or a drawing (`.cdxml`), and copies the SMILES. Right-click a structure file for the same. New commands: *Save structure at cursor as a 3D file (.xyz) and show it*, and *Save copied or selected coordinates as a 3D file and show it*.
+- **From 3D back to a drawing**: wedges, cis/trans, charges, nitro, sulfone, phosphate, azide and pyridinium groups, and donor bonds to metals are now worked out from the coordinates. Before, a nitro group came back as N(OH)2 and stereo was lost. An XYZ file does not say charge or radicals, so look at unusual ions.
+- **`![[molecule.xyz]]` that showed text**: a click on a link to a missing file makes Obsidian create a note named `molecule.xyz.md`. Such a note with coordinates in it is now shown in 3D, with a button that makes it a real `.xyz` file.
+- Sulfoxides, sulfonium salts and phosphines keep their stereocentre. Sulfoxides and phosphate esters are no longer flat in 3D.
+- A double bond whose sides a SMILES leaves open is drawn trans, not cis.
+
+## 1.7.0
+
+- **3D files in notes**: `![[file.xyz]]` is shown in 3D when the file has real 3D coordinates, and you can turn it while reading. XYZ, Molfile, SDF, PDB, mmCIF, crystal CIF, Mol2 and CML. The coordinates are those of the file, not an estimate. Flat files stay drawings. Choose for one file with `![[file.mol|3d]]` or `![[file.xyz|2d]]`, add a look (`|3d stick spin`) or a size (`|3d|500x350`), or press the button on the picture.
+- **Crystal structures**: `.cif` files can be embedded and opened. A molecule on a symmetry element is completed, of a disordered group the first part is shown, and a line says so. `.mmcif` and `.ent` files open too.
+- **Several structures in one file** (SDF records, XYZ frames, NMR models): arrows step through them.
+- **Opened 3D files** are shown in 3D. *Edit* makes a flat `.cdxml` copy, so the 3D coordinates are never overwritten. An SDF file is only written after you change a record.
+- **Much lighter**: turning a structure takes about a tenth of the work it did, shapes are worked out 2–5 times faster (the same shapes as before), nothing is drawn while it is out of sight, and a shape is worked out only when you scroll to it.
+- **Calmer colours**, with more difference between F and Cl or Br and O. Setting *3D colours* brings the classic CPK set back.
+- Double bonds lie in their real plane, aromatic bonds have a dashed inner line, both halves of a bond are lit from the same side, and the model keeps its size while it turns.
+- In a note the mouse wheel scrolls the note. Click the picture first (or hold Ctrl/⌘) to zoom. The arrow keys turn it.
+- A ```chem3d block with XYZ, PDB or CIF text shows those coordinates instead of a new estimate.
+
+## 1.6.0
+
+- **3D preview**: any structure can be turned in 3D. Right-click a drawing and pick *Show in 3D*, press *3D* in the drawing editor, or use the command *Show structure at cursor in 3D*. Drag to turn, scroll to zoom, double-click to straighten. Ball and stick, sticks, space filling or wire; hydrogens and element symbols on or off. Copy the picture as SVG, or the coordinates as XYZ or a 3D Molfile.
+- **New ```chem3d block**: put a structure in a note as a 3D model you can turn while reading. The first lines may set `style:`, `hydrogens:`, `labels:`, `spin:` and `height:`. The command *Insert 3D structure block* makes one from the structure at the cursor.
+- **Mass cuts**: right-click a structure → *Mass cuts (fragment masses)*, or the command *Mass cuts: break bonds and see the fragment masses*. Drag a line across the bonds you want to break; every piece gets its formula, its exact mass and its ions, drawn as a stick spectrum with the isotope pattern. EI (M+•, ±H), ESI positive (+H, +Na, +K, +NH₄) and ESI negative (−H, +Cl, +HCO₂). Paste what you measured and the matching peaks turn green, with the error in ppm. *Copy table* or *Insert into the note* gives a Markdown table.
+
+- **Medicinal-chemistry properties**: right-click a structure → *Medicinal-chemistry properties*, or a ```medchem block in a note. Polar surface area (Ertl 2000, with and without S and P), logP, solubility (ESOL), donors and acceptors, rotatable bonds, rings, fraction sp³, the typical pKa of the strongest acid and base with the charge at pH 7.4, and the Lipinski, Veber, lead-like and rule-of-three checks.
+- **Analogue (SAR) table**: a new ```sar block. One compound a line — `name | SMILES | activity` — and the table draws every structure with its properties, pIC50, ligand efficiency (LE) and lipophilic efficiency (LLE), best of each marked, sorted as `sort: potency | le | lle | mw`. The command *Insert analogue (SAR) table* starts one from the structure at the cursor.
+- logP is a small model of our own, fitted to 97 measured values and about ±0.65 log units out; `tools/logp-fit.ts` (`npm run fit:logp`) shows the fit and refits it if you add more measurements.
+
+- The shape is worked out from your drawing, with its wedges and its cis/trans double bonds, by ChemEdit itself: no extra library, nothing downloaded, and the same drawing always gives the same shape. It is an estimate for looking at, not a calculated structure.
+
+## 1.5.1
+
+- **Faster page styles**: the frame around a drawing no longer needs a slow CSS rule (`:has`). Everything looks the same.
+- **Tidier code**: the warnings of the Obsidian review are fixed. The side panel keeps its closed sections with Obsidian's own storage.
+
 ## 1.5.0
 
 - **Simpler editor**: single, double and triple bond, wedge, benzene and cyclohexane have their own button; rings and templates are together; rare tools are in the “…” menu. On a phone all buttons fit without scrolling. *Show all tools* in that menu, or the setting *Simple editor toolbar*, brings the full toolbar back.

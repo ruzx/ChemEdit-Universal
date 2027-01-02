@@ -1,14 +1,15 @@
 {
   "name": "chemedit-universal",
-  "version": "1.5.0",
+  "version": "1.11.0",
   "description": "Chemical structure editor and lab workspace (ELN, inventory, LIMS) for Obsidian",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "node tools/compat-check.mjs && tsc --noEmit && node esbuild.config.mjs production",
-    "build:offline": "node tools/compat-check.mjs && tsc --noEmit -p tsconfig.offline.json && node esbuild.config.mjs production",
+    "build": "node tools/compat-check.mjs && node tools/obsidian-clash.mjs src && tsc --noEmit && node esbuild.config.mjs production",
+    "build:offline": "node tools/compat-check.mjs && node tools/obsidian-clash.mjs src && tsc --noEmit -p tsconfig.offline.json && node esbuild.config.mjs production",
     "viewer": "node tools/share-viewer/build.mjs",
-    "test": "node src/plugin/net-check.mjs src && esbuild test/engine.test.ts --bundle --platform=node --outfile=test/.engine.test.js && node test/.engine.test.js"
+    "test": "node src/plugin/net-check.mjs src && esbuild test/engine.test.ts --bundle --platform=node --outfile=test/.engine.test.js && node test/.engine.test.js",
+    "fit:logp": "esbuild tools/logp-fit.ts --bundle --platform=node --outfile=tools/.logp-fit.js && node tools/.logp-fit.js"
   },
   "keywords": [
     "obsidian",

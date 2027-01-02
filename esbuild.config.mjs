@@ -2,6 +2,7 @@ import esbuild from "esbuild";
 import { readFileSync, writeFileSync } from "fs";
 import { createHash } from "crypto";
 import { i18nPlugin } from "./src/i18n/i18n-plugin.mjs";
+import { workerPlugin } from "./src/plugin/worker-plugin.mjs";
 
 const prod = process.argv[2] === "production";
 const banner = "/* ChemEdit — lightweight chemical structure editor for Obsidian. (c) 2026 Ruzal Sitdikov, GPL-3.0-or-later. Generated bundle; sources: https://github.com/ruzx/ChemEdit-Universal */";
@@ -22,7 +23,7 @@ const ctx = await esbuild.context({
   target: "es2020",
   charset: "utf8", // the languages take half the space
   loader: { ".css": "text" },
-  plugins: [i18nPlugin({ dirs: ["src"], runtime: "src/i18n/i18n.ts" })],
+  plugins: [workerPlugin(), i18nPlugin({ dirs: ["src"], runtime: "src/i18n/i18n.ts" })],
   define: { __CE_CSS_ID__: JSON.stringify(cssId) },
   logLevel: "info",
   sourcemap: prod ? false : "inline",

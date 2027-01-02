@@ -1,5 +1,5 @@
 import { settingShown } from "./simple";
-import { App, Notice, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
+import { App, Notice, Platform, PluginSettingTab, Setting, type SettingDefinitionItem } from "obsidian";
 import { BACKUPS, backupIfDue, backupNow } from "./backup";
 import { languageChoices, obsidianLanguage, setLanguage, t } from "../i18n/i18n";
 import { JOURNAL_STYLES, setJournalStyle } from "../chem/journals";
@@ -8,6 +8,8 @@ import { moveExperimentsToFolders, redrawNotes } from "./eln";
 import { fileInbox, askConfirm } from "./attachments";
 import { CHEM_PASTE, type ChemPaste } from "./clipboard";
 import { STAMP_SERVICES } from "../chem/timestamp";
+import { findXtb } from "./xtbrun";
+import { XTB_SOLVENTS } from "../chem/xtb";
 import { SentModal } from "./net";
 import type ChemEditPlugin from "./main";
 
@@ -25,6 +27,18 @@ export interface ChemEditSettings {
   maxWidth: number;
   maxHeight: number;
   inlineHeight: number;
+  /** 3D preview: default look, hydrogens and height in a note */
+  model3dStyle: "ball" | "stick" | "space" | "wire";
+  model3dHydrogens: boolean;
+  model3dHeight: number;
+  /** 3D shapes of drawings are optimized with the MMFF94 force field */
+  optimize3d: boolean;
+  /** the xtb program or its folder; empty: look in the usual places */
+  xtbPath: string;
+  xtbSolvent: string;
+  model3dColours: "soft" | "cpk";
+  /** files with 3D coordinates: "auto" shows them in 3D, "never" as a drawing */
+  files3d: "auto" | "never";
   inlineSmilesPrefix: string;
   newBlockFormat: BlockFormat;
   showFormula: boolean;
@@ -96,6 +110,14 @@ export const DEFAULT_SETTINGS: ChemEditSettings = {
   maxWidth: 640,
   maxHeight: 420,
   inlineHeight: 70,
+  model3dStyle: "ball",
+  model3dHydrogens: true,
+  model3dHeight: 300,
+  optimize3d: true,
+  xtbPath: "",
+  xtbSolvent: "water",
+  model3dColours: "soft",
+  files3d: "auto",
   inlineSmilesPrefix: "$smiles=",
   newBlockFormat: "smiles",
   showFormula: false,
@@ -153,7 +175,7 @@ export class ChemEditSettingTab extends PluginSettingTab {
     const head = (heading: string) => { groups.push({ heading, rows: [] }); };
     const row = (name: string, desc: string, draw?: Row["draw"]) => { groups[groups.length - 1].rows.push({ name, desc, draw }); };
     row("Simple mode", "Shows only the everyday commands, menus, lab pages and settings. Turn it off to see everything. Your notes and data stay the same.", (x) => { x.addToggle((t) => t.setValue(s.simpleMode).onChange(async (v) => { await this.plugin.setSimple(v); this.redraw(); })); });
-    row("Language", "Language of buttons, menus and messages. Notes, structures and data are never translated. Command names and icons follow after a restart of Obsidian.", (x) => { x.addDropdown((d) => { for (const [id, name] of Object.entries(languageChoices())) d.addOption(id, name); d.setValue(s.language).onChange(async (v) => { s.language = v; setLanguage(v, obsidianLanguage()); await save(); this.display(); }); }); });
+    row("Language", "Language of buttons, menus and messages. Notes, structures and data are never translated. Command names and icons follow after a restart of Obsidian.", (x) => { x.addDropdown((d) => { for (const [id, name] of Object.entries(languageChoices())) d.addOption(id, name); d.setValue(s.language).onChange(async (v) => { s.language = v; setLanguage(v, obsidianLanguage()); await save(); this.redraw(); }); }); });
     row("How to draw", "Click the hexagon at the top right of a note or use the 'Insert chemical structure' command. Double-click any rendered structure to edit it. Code blocks: smiles, mol, chemedit, eln, eln-list.");
     row("Insert new structures as", "SMILES is portable and readable; 'ChemEdit drawing' keeps your exact layout, arrows and text; SVG saves an image file with editable data inside.", (x) => { x.addDropdown((d) => d.addOptions({ smiles: "SMILES code block", chemedit: "ChemEdit drawing block (exact layout)", mol: "Molfile code block", svg: "SVG image file" }).setValue(s.newBlockFormat).onChange(async (v) => { s.newBlockFormat = v as BlockFormat; await save(); })); });
     row("Drawing style", "Line widths, wedges, hash and double-bond spacing of the journal style sheets. Used in notes, exports and CDXML for structures that do not come from a ChemDraw file; ChemDraw files keep their own style.", (x) => { x.addDropdown((d) => {
@@ -166,6 +188,20 @@ export class ChemEditSettingTab extends PluginSettingTab {
     row("Colour heteroatoms", "", (x) => { x.addToggle((t) => t.setValue(s.colorAtoms).onChange(async (v) => { s.colorAtoms = v; await save(); })); });
     row("Abbreviate common groups in notes", "Display OAc, CO₂Me, Boc, TBS, NO₂, CF₃… as labels (the stored structure is unchanged).", (x) => { x.addToggle((t) => t.setValue(s.abbreviateInNotes).onChange(async (v) => { s.abbreviateInNotes = v; await save(); })); });
     row("Show formula & MW under structures", "", (x) => { x.addToggle((t) => t.setValue(s.showFormula).onChange(async (v) => { s.showFormula = v; await save(); })); });
+    row("3D preview look", "How a structure looks in a ```chem3d block and in the 3D window.", (x) => { x.addDropdown((d) => d.addOptions({ ball: "Ball and stick", stick: "Sticks", space: "Space filling", wire: "Wire" }).setValue(s.model3dStyle).onChange(async (v) => { s.model3dStyle = v as typeof s.model3dStyle; await save(); })); });
+    row("3D colours", "Soft: calmer versions of the usual element colours. Classic: the standard CPK set of Jmol.", (x) => { x.addDropdown((d) => d.addOptions({ soft: "Soft", cpk: "Classic (CPK)" }).setValue(s.model3dColours).onChange(async (v) => { s.model3dColours = v as typeof s.model3dColours; await save(); })); });
+    row("Files with 3D coordinates", "How ![[file.xyz]] and an opened file look. One file: ![[file.xyz|2d]] or ![[file.mol|3d]].", (x) => { x.addDropdown((d) => d.addOptions({ auto: "In 3D", never: "As a flat drawing" }).setValue(s.files3d).onChange(async (v) => { s.files3d = v as typeof s.files3d; await save(); })); });
+    row("3D preview: hydrogens", "Show the hydrogens the 3D shape adds.", (x) => { x.addToggle((t) => t.setValue(s.model3dHydrogens).onChange(async (v) => { s.model3dHydrogens = v; await save(); })); });
+    row("Optimize 3D shapes", "Relaxes the 3D shape of a drawing with the MMFF94 force field. Off: a quick estimate.", (x) => { x.addToggle((t) => t.setValue(s.optimize3d).onChange(async (v) => { s.optimize3d = v; await save(); })); });
+    if (Platform.isDesktopApp) {
+      row("xtb program", "Optional, for solvents. ChemEdit has its own GFN2-xTB for molecules in vacuum. With the free program xtb on this computer, the 3D view can also calculate in a solvent. Paste its folder or the program; empty: look in the usual places. ChemEdit starts it only when you choose such an entry.", (x) => {
+        const say = (v: string) => { const p = findXtb(v); return p ? `Found: ${p}` : v.trim() ? "Not found there" : "Not found"; };
+        const state = x.controlEl.createSpan({ cls: "ce-xtb-state", text: say(s.xtbPath) });
+        x.addText((t) => t.setPlaceholder("C:\\…\\xtb").setValue(s.xtbPath).onChange(async (v) => { s.xtbPath = v.trim(); state.setText(say(v)); await save(); }));
+      });
+      row("xtb solvent", "The solvent model is ALPB.", (x) => { x.addDropdown((d) => d.addOptions(XTB_SOLVENTS).setValue(s.xtbSolvent).onChange(async (v) => { s.xtbSolvent = v; await save(); })); });
+    }
+    row("3D preview height (px)", "Height of a ```chem3d block or a 3D file in a note.", (x) => { x.addText((t) => t.setValue(String(s.model3dHeight)).onChange(async (v) => { s.model3dHeight = parseInt(v) || 300; await save(); })); });
     row("Maximum size (px)", "Width × height limit for rendered blocks.", (x) => { x.addText((t) => t.setValue(String(s.maxWidth)).onChange(async (v) => { s.maxWidth = parseInt(v) || 640; await save(); }))
       .addText((t) => t.setValue(String(s.maxHeight)).onChange(async (v) => { s.maxHeight = parseInt(v) || 420; await save(); })); });
     row("Inline SMILES prefix", "Text like $smiles=CCO renders inline in reading view.", (x) => { x.addText((t) => t.setValue(s.inlineSmilesPrefix).onChange(async (v) => { s.inlineSmilesPrefix = v || "$smiles="; await save(); }))
@@ -236,10 +272,12 @@ export class ChemEditSettingTab extends PluginSettingTab {
   }
 
   /** After a switch that changes which settings there are. */
-  private redraw() { const tab = this as unknown as { update?: () => void }; if (typeof tab.update === "function") tab.update(); else this.display(); }
+  private redraw() { const tab = this as unknown as { update?: () => void }; if (typeof tab.update === "function") tab.update(); else this.drawAll(); }
 
   /** Obsidian before 1.13. */
-  display(): void {
+  display(): void { this.drawAll(); }
+
+  private drawAll(): void {
     this.containerEl.empty();
     for (const g of this.groups()) {
       if (g.heading) new Setting(this.containerEl).setName(g.heading).setHeading();

@@ -1,10 +1,17 @@
-import { parseAny, docToSmiles, docToMolfile, computeProperties, parseMolfile, isSubstructure, smilesToDoc, writeRxn, writeSdf, parseSdf, writeCdxml, writeKet, contractAbbreviations, detectFormat } from "../src/chem/index";
+import { buildGraph, hydrogenCount, type ChemDoc } from "../src/chem/model";
+import { serialize, parseAny, docToSmiles, docToMolfile, computeProperties, parseMolfile, isSubstructure, smilesToDoc, writeRxn, writeSdf, parseSdf, writeCdxml, writeKet, contractAbbreviations, detectFormat } from "../src/chem/index";
 import { explainEln, explainMarkdown } from "../src/chem/explain";
 import { blockId, blocksOf, locate, replaceBlock } from "../src/chem/block";
 import { reseal, sealOf, sealState } from "../src/chem/elnlock";
 import { sha256Now } from "../src/chem/sha256";
 import { due, stampOf, surplus } from "../src/chem/backupplan";
 import { createHash } from "node:crypto";
+import { mmffSetup } from "../src/chem/mmff";
+import { conformersOf, coordinates, forceFieldOf, optimize, shape3D } from "../src/chem/conformers";
+import { findSmarts, fingerprint, parseSmarts, similarity } from "../src/chem/smarts";
+import { prepareSearch } from "../src/chem/props";
+import { matchTarget, parseLabQuery } from "../src/chem/search";
+import mmffRef from "./mmff-ref.json";
 import { describeRequest } from "../src/chem/sent";
 import { crc32, writeElnFile } from "../src/chem/elnfile";
 import { zipEntries } from "../src/spec/mnova";
@@ -12,6 +19,11 @@ import { writeFileSync } from "node:fs";
 import type { ElnCompound, ElnData } from "../src/chem/eln";
 import { isotopeLabel } from "../src/chem/formats";
 import { renderSVG } from "../src/render/svg";
+import { build3D, modelToXyz, modelToMolfile, MAX_3D_ATOMS, Model3D } from "../src/chem/geom3d";
+import { cutMolecule, cutBonds, ionsFor, isotopePattern, massSpectrumSvg, cutTable, matchPeaks } from "../src/chem/masscut";
+import { medchemProps, logP, efficiency, chargeAtPh, parsePotency, sarMarkdown } from "../src/chem/medchem";
+import { renderModel3D } from "../src/render/model3d";
+import { fileModels, kind3D, parseSymOp } from "../src/chem/coords3d";
 import { parseCdxml } from "../src/chem/formats";
 import { calculateEln, fmtMass } from "../src/chem/eln";
 import { parseQty, unitFor, editQty, showMass } from "../src/chem/qty";
@@ -39,7 +51,7 @@ import { checkDrawing } from "../src/chem/check";
 import { drawingsInOffice, inflateHere } from "../src/chem/office";
 import { deflateRawSync, deflateSync, gzipSync, inflateRawSync } from "node:zlib";
 import { arrange } from "../src/chem/align";
-import { docBBox, components, newId } from "../src/chem/model";
+import { docBBox, components, mergeInto, newId } from "../src/chem/model";
 import { issueUrl, reportTitle, scrubPaths } from "../src/chem/report";
 import { runCalc } from "../src/units/calc";
 import { convert } from "../src/units/units";
@@ -50,11 +62,18 @@ import { buildSupportingInfo as si } from "../src/chem/si";
 import { readShared, shareLink, sharedNote } from "../src/chem/share";
 import { parseIdcode } from "../src/chem/idcode";
 import { readStock, repairCas, searchStock, stockDoc, stockReagents } from "../src/chem/stock";
+import { docToNative } from "../src/chem/index";
+import { addLegend, clearMarks, hasLook, marksIn, setMark } from "../src/chem/marks";
+import { turnToMatch } from "../src/chem/match";
+import { besideArrow } from "../src/chem/align";
+import { changedBonds, readXtb, totalCharge, unpaired, xtbArgs, xtbProblem } from "../src/chem/xtb";
 import { parseLabQuery } from "../src/chem/search";
 
 import { sha256, stampRequest, stampTime } from "../src/chem/timestamp";
 import { findReagents as findR } from "../src/chem/reagents";
 import { formatCode, lastNumber, matchExperiment as matchE } from "../src/attach/inbox";
+import { Gfn2 } from "../src/chem/gfn2";
+import { qmHessianRows, qmOptimize, thermo } from "../src/chem/gfn2job";
 import { parseNmredata, isNmredata } from "../src/spec/mnova";
 
 /** a small CDX file, built in the CDX test and used again in the Office test */
@@ -1033,6 +1052,493 @@ async function openExportTests() {
   const meta = JSON.parse((es[0].method === 8 ? inflateRawSync(z.subarray(es[0].offset, es[0].offset + es[0].csize)) : Buffer.from(z.subarray(es[0].offset, es[0].offset + es[0].csize))).toString("utf8")) as { "@graph": Array<Record<string, unknown>> }, ids = meta["@graph"].map((x) => x["@id"]);
   eq("eln: every id once, every file described", [new Set(ids).size === ids.length, names.slice(1).every((n) => ids.includes("./" + n.split("/").slice(1).join("/")))], [true, true]);
   if (process.env.ELN_OUT) writeFileSync(process.env.ELN_OUT, z);
+}
+
+
+// ---------------------------------------------------------------- 3D geometry from the drawing
+function model3d(smiles: string): Model3D {
+  return build3D(smilesToDoc(smiles)); // smilesToDoc lays the drawing out, cis/trans included
+}
+function m3dist(m: Model3D, i: number, j: number) {
+  const a = m.atoms[i], b = m.atoms[j];
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+function neighbours(m: Model3D) {
+  const nb: number[][] = m.atoms.map(() => []);
+  for (const b of m.bonds) { nb[b.a].push(b.b); nb[b.b].push(b.a); }
+  return nb;
+}
+function signedVolume(m: Model3D, o: number, a: number, b: number, c: number) {
+  const O = m.atoms[o];
+  const u = [m.atoms[a].x - O.x, m.atoms[a].y - O.y, m.atoms[a].z - O.z];
+  const v = [m.atoms[b].x - O.x, m.atoms[b].y - O.y, m.atoms[b].z - O.z];
+  const w = [m.atoms[c].x - O.x, m.atoms[c].y - O.y, m.atoms[c].z - O.z];
+  return u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0]);
+}
+function geom3dTests() {
+  const benzene = model3d("c1ccccc1");
+  const ringBonds = benzene.bonds.filter((b) => benzene.atoms[b.a].el === "C" && benzene.atoms[b.b].el === "C");
+  const worstRing = Math.max(...ringBonds.map((b) => Math.abs(m3dist(benzene, b.a, b.b) - 1.39)));
+  const flat = Math.max(...benzene.atoms.map((a) => Math.abs(a.z)));
+  eq("3D: benzene", [benzene.atoms.length, benzene.quality, worstRing < 0.05, flat < 0.05], [12, "ok", true, true]);
+
+  // a saturated six-ring must come out as a chair: six torsions near +/-55 degrees, alternating in sign
+  const cy = model3d("C1CCCCC1");
+  const nb = neighbours(cy);
+  const ring = cy.atoms.map((_, i) => i).filter((i) => cy.atoms[i].el === "C");
+  const order: number[] = [ring[0]];
+  while (order.length < 6) {
+    const last = order[order.length - 1];
+    const next = nb[last].find((j) => ring.includes(j) && !order.includes(j));
+    if (next === undefined) break;
+    order.push(next);
+  }
+  const torsion = (a: number, b: number, c: number, d: number) => {
+    const P = (i: number) => [cy.atoms[i].x, cy.atoms[i].y, cy.atoms[i].z];
+    const [p0, p1, p2, p3] = [P(a), P(b), P(c), P(d)];
+    const b1 = p1.map((v, i) => v - p0[i]), b2 = p2.map((v, i) => v - p1[i]), b3 = p3.map((v, i) => v - p2[i]);
+    const cross = (u: number[], v: number[]) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const dot = (u: number[], v: number[]) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    const n1 = cross(b1, b2), n2 = cross(b2, b3), L = Math.hypot(b2[0], b2[1], b2[2]);
+    return (Math.atan2(dot(cross(n1, n2), b2.map((v) => v / L)), dot(n1, n2)) * 180) / Math.PI;
+  };
+  const tors = order.length === 6 ? order.map((_, k) => torsion(order[k], order[(k + 1) % 6], order[(k + 2) % 6], order[(k + 3) % 6])) : [];
+  eq("3D: cyclohexane is a chair", [
+    tors.length,
+    tors.every((t) => Math.abs(Math.abs(t) - 55) < 18),
+    tors.every((t, i) => Math.sign(t) !== Math.sign(tors[(i + 1) % 6])),
+  ], [6, true, true]);
+
+  // the wedges decide the hand: L- and D-alanine must come out as mirror images
+  const hand = (m: Model3D) => {
+    const n = neighbours(m);
+    for (let i = 0; i < m.atoms.length; i++) {
+      if (m.atoms[i].el !== "C" || n[i].length !== 4) continue;
+      if (n[i].map((j) => m.atoms[j].el).sort().join("") === "CCHN") return Math.sign(signedVolume(m, i, n[i][0], n[i][1], n[i][2]));
+    }
+    return 0;
+  };
+  const hl = hand(model3d("C[C@@H](N)C(O)=O")), hd = hand(model3d("C[C@H](N)C(O)=O"));
+  eq("3D: L- and D-alanine are mirror images", [hl !== 0, hl === -hd], [true, true]);
+  // … and the right one of the two. SMILES: seen from the first neighbour the others run clockwise for @@
+  const clockwise = (smi: string) => {
+    const m = model3d(smi), n = neighbours(m), c = m.atoms.findIndex((a, i) => a.el === "C" && n[i].length === 4 && n[i].some((j) => m.atoms[j].el === "N"));
+    const el = (x: string) => n[c].find((j) => m.atoms[j].el === x)!, acid = n[c].find((j) => m.atoms[j].el === "C" && n[j].some((k) => m.atoms[k].el === "O"))!;
+    const me = n[c].find((j) => m.atoms[j].el === "C" && j !== acid)!;
+    const p = (i: number) => [m.atoms[i].x - m.atoms[c].x, m.atoms[i].y - m.atoms[c].y, m.atoms[i].z - m.atoms[c].z];
+    const [u, v, w] = [p(el("H")), p(me), p(acid)];
+    return u[0] * (v[1] * w[2] - v[2] * w[1]) - u[1] * (v[0] * w[2] - v[2] * w[0]) + u[2] * (v[0] * w[1] - v[1] * w[0]) > 0;
+  };
+  eq("3D: L-alanine is L and D-alanine is D", [clockwise("N[C@@H](C)C(=O)O"), clockwise("N[C@H](C)C(=O)O")], [true, false]);
+
+  // a drawn cis or trans double bond must stay that way
+  const meMe = (smi: string) => {
+    const m = model3d(smi), n = neighbours(m);
+    const me = m.atoms.map((_, i) => i).filter((i) => m.atoms[i].el === "C" && n[i].filter((j) => m.atoms[j].el === "H").length === 3);
+    return me.length === 2 ? m3dist(m, me[0], me[1]) : NaN;
+  };
+  const cis = meMe("C/C=C\\C"), trans = meMe("C/C=C/C");
+  eq("3D: cis and trans 2-butene", [cis > 2.3 && cis < 3.4, trans > 3.4, trans - cis > 0.6], [true, true, true]);
+
+  // same drawing, same numbers, every time
+  const one = model3d("CC(=O)Oc1ccccc1C(O)=O"), two = model3d("CC(=O)Oc1ccccc1C(O)=O");
+  eq("3D: the same drawing gives the same shape", [
+    one.atoms.length,
+    one.quality,
+    one.atoms.every((a, i) => Math.abs(a.x - two.atoms[i].x) < 1e-9 && Math.abs(a.y - two.atoms[i].y) < 1e-9 && Math.abs(a.z - two.atoms[i].z) < 1e-9),
+  ], [21, "ok", true]);
+
+  // nothing overlaps: no two atoms that are not bonded come closer than 1.6 A
+  const ibu = model3d("CC(C)Cc1ccc(cc1)C(C)C(O)=O");
+  const bonded = new Set(ibu.bonds.map((b) => `${Math.min(b.a, b.b)},${Math.max(b.a, b.b)}`));
+  const nbi = neighbours(ibu);
+  let tooClose = 0;
+  for (let i = 0; i < ibu.atoms.length; i++) for (let j = i + 1; j < ibu.atoms.length; j++) {
+    if (bonded.has(`${i},${j}`) || nbi[i].some((x) => nbi[j].includes(x))) continue;
+    if (m3dist(ibu, i, j) < 1.6) tooClose++;
+  }
+  eq("3D: ibuprofen has no overlaps", [ibu.quality, tooClose], ["ok", 0]);
+
+  // handing the model on
+  const xyz = modelToXyz(benzene).split("\n");
+  const mol = modelToMolfile(benzene).split("\n");
+  eq("3D: xyz and molfile", [
+    Number(xyz[0]), xyz.length >= 14, xyz[2].split(/\s+/)[0],
+    mol[3].trim().startsWith("12 12"), mol.includes("M  END"),
+  ], [12, true, "C", true, true]);
+
+  const svg = renderModel3D(benzene, { width: 200, height: 200, style: "ball" });
+  eq("3D: picture", [svg.startsWith("<svg"), svg.includes("radialGradient"), svg.endsWith("</svg>")], [true, true, true]);
+
+  let tooBig = "";
+  try { build3D({ ...smilesToDoc("C"), atoms: Array.from({ length: MAX_3D_ATOMS + 1 }, (_, i) => ({ id: i, el: "C", x: i, y: 0, charge: 0 })), bonds: [] }); }
+  catch (e) { tooBig = String((e as Error).message).slice(0, 13); }
+  eq("3D: refuses a huge structure", tooBig, "Too large for");
+}
+
+
+// ---------------------------------------------------------------- 3D coordinates from files
+/** MMFF94 against RDKit (test/mmff-ref.json: 40 molecules of the official test set), the optimizer, the search, SMARTS and similarity. */
+function forceFieldTests() {
+  let types = 0, charges = 0, energies = 0, worst = 0;
+  for (const r of mmffRef as Array<{ name: string; el: string; charge: number[]; bonds: number[][]; x: number[]; type: number[]; q: number[]; e: number }>) {
+    const f = mmffSetup({ el: r.el.split(" "), charge: r.charge, bonds: r.bonds as Array<[number, number, number]> }, { apart: true });
+    if (typeof f === "string") { console.log(r.name, f); continue; }
+    if (r.type.every((t, i) => t === f.type[i])) types++;
+    if (r.q.every((q, i) => Math.abs(q - f.charge[i]) < 1e-3)) charges++;
+    if (Math.abs(f.energy(r.x) - r.e) < 1e-3) energies++;
+    // forces against a numerical derivative
+    const x = Float64Array.from(r.x), g = new Float64Array(x.length);
+    f.energy(x, g);
+    for (let i = 0; i < x.length; i += 5) { const v = x[i]; x[i] = v + 1e-5; const a = f.energy(x); x[i] = v - 1e-5; const b = f.energy(x); x[i] = v; worst = Math.max(worst, Math.abs((a - b) / 2e-5 - g[i]) / (1 + Math.abs(g[i]))); }
+  }
+  eq("MMFF94: atom types, charges and energies as in RDKit", [types, charges, energies], [mmffRef.length, mmffRef.length, mmffRef.length]);
+  eq("MMFF94: forces are the slope of the energy", worst < 1e-5, true);
+
+  const no = (smi: string) => { const f = forceFieldOf(build3D(smilesToDoc(smi))); return typeof f === "string" ? f : "ok"; };
+  eq("MMFF94: says what it does not know", [no("OB(O)c1ccccc1"), no("CCO")], ["MMFF94 has no parameters for B in this structure.", "ok"]);
+  eq("no force field: the estimate stays", shape3D(smilesToDoc("OB(O)c1ccccc1")).model.energy, undefined);
+
+  // the optimizer: a minimum, with every stereocentre as it was drawn
+  const hands = ["C[C@H](N)C(=O)O", "C[C@@H](N)C(=O)O", "CC1(C)S[C@@H]2[C@H](NC(=O)Cc3ccccc3)C(=O)N2[C@H]1C(=O)O", "CN1CC[C@]23c4c5ccc(O)c4O[C@H]2[C@@H](O)C=C[C@H]3[C@H]1C5", "C/C=C\\C", "Nc1ccc(/N=N\\c2ccccc2)cc1"];
+  eq("optimized shapes keep their stereo", hands.map((h) => { const r = shape3D(smilesToDoc(h)).model; return r.energy !== undefined && docToSmiles(fileModelsToDoc(r)) === docToSmiles(smilesToDoc(h)); }), hands.map(() => true));
+  const was = shape3D(smilesToDoc("CCCCO")), again = optimize(was.model)!;
+  eq("optimizing a minimum again changes nothing", Math.abs(again.energy.total - was.energy!.total) < 1e-3, true);
+
+  // the search: what is known of butane and cyclohexane
+  const confs = (smi: string) => { const r = conformersOf(shape3D(smilesToDoc(smi)).model); return typeof r === "string" ? [] : r.list; };
+  const butane = confs("CCCC");
+  eq("butane: anti, and gauche about 0.8 kcal/mol higher", [butane.length, Math.round(butane[1].rel * 10) / 10], [2, 0.8]);
+  const meCy = confs("CC1CCCCC1");
+  eq("methylcyclohexane: axial 1.4 kcal/mol above equatorial", Math.round(meCy[1].rel * 10) / 10, 1.4);
+  eq("a stiff molecule has one shape", confs("c1ccccc1").length, 1);
+  const two = [confs("OCCO"), confs("OCCO")];
+  eq("the search gives the same answer every time", two[0].map((c) => c.energy), two[1].map((c) => c.energy));
+  eq("coordinates are numbers", coordinates(shape3D(smilesToDoc("CC(=O)Oc1ccccc1C(=O)O")).model).every(Number.isFinite), true);
+
+  const n = (smi: string, q: string) => findSmarts(smilesToDoc(smi), q).length;
+  eq("SMARTS", [n("CC(=O)Oc1ccccc1C(=O)O", "[CX3](=O)[OX2H1]"), n("CC(=O)Oc1ccccc1C(=O)O", "c:c"), n("NCC(=O)NC", "[NX3;H2,H1;!$(NC=O)]"), n("Clc1ccc(F)cc1", "c-[F,Cl,Br,I]"), n("Clc1ccc(F)cc1", "c-[F,Cl;!F]"), n("C1CC1CC", "[R]"), n("C1CC1CC", "[CX4;!r3]"), n("[NH4+].[Cl-]", "[+].[-]"), n("CCO", "[#6]~[#8]"), n("c1ccc2ccccc2c1", "[R2]")], [1, 6, 1, 2, 1, 3, 2, 1, 1, 2]);
+  const wrong = (q: string) => { try { parseSmarts(q); return ""; } catch (e) { return (e as Error).message; } };
+  eq("SMARTS: mistakes are named", [wrong("[CX3"), wrong("C(C"), wrong("C1CC")].map((w) => w.startsWith("SMARTS: ")), [true, true, true]);
+  const fp = (smi: string) => fingerprint(prepareSearch(smilesToDoc(smi))), sim = (a: string, b: string) => Math.round(similarity(fp(a), fp(b)) * 1000) / 1000;
+  // RDKit, Morgan radius 2, sparse: 1, 0.467, 0.333
+  eq("similarity as in RDKit", [sim("CC(=O)Oc1ccccc1C(=O)O", "OC(=O)c1ccccc1OC(C)=O"), sim("CC(=O)Oc1ccccc1C(=O)O", "O=C(O)c1ccccc1O"), sim("CCO", "CCN")], [1, 0.467, 0.333]);
+  const t = { text: "salicylic acid", smiles: ["O=C(O)c1ccccc1O"] };
+  eq("lab search: pattern and similar", [matchTarget(t, parseLabQuery("smarts:[OX2H]c1ccccc1")), matchTarget(t, parseLabQuery("smarts:[NX3]")), matchTarget(t, parseLabQuery("", smilesToDoc("CC(=O)Oc1ccccc1C(=O)O")), "similar"), matchTarget(t, parseLabQuery("", smilesToDoc("CCN")), "similar"), parseLabQuery("smarts:[C").problem !== ""], ["pattern", null, "similar", null, true]);
+}
+/** A 3D model written as a file and read back as a drawing. */
+const fileModelsToDoc = (m: Model3D) => parseAny(modelToMolfile(m), "mol");
+
+function convertTests() {
+  // donor bonds in SMILES
+  const give = (d: ChemDoc) => d.bonds.filter((b) => b.disp === "dative").map((b) => d.atoms.find((a) => a.id === b.a)!.el + d.atoms.find((a) => a.id === b.b)!.el).join(" ");
+  const nH = (d: ChemDoc, el: string) => { const g = buildGraph(d); return d.atoms.filter((a) => a.el === el).map((a) => hydrogenCount(g, a)).join(" "); };
+  const a = smilesToDoc("c1ccn(->[Pd])cc1"), b = smilesToDoc("[Pd]<-n1ccccc1");
+  eq("donor bond: -> and <- give the same", [give(a), give(b), docToSmiles(a) === docToSmiles(b), docToSmiles(a)], ["NPd", "NPd", true, "[Pd]<-n1ccccc1"]);
+  eq("donor bond: no hydrogen lost or gained", [nH(smilesToDoc("N->[Cu+2]"), "N"), nH(smilesToDoc("[NH3]->[BH3]"), "B"), nH(smilesToDoc("CN(C)(C)->[O]"), "O")], ["3", "3", "0"]);
+  const ring = "Cl[Pd]1(Cl)<-NCCN->1", rd = smilesToDoc(ring), rs = docToSmiles(rd);
+  eq("donor bond: as a ring closure", [give(rd), docToSmiles(smilesToDoc(rs)) === rs], ["NPd NPd", true]);
+  const rx = parseAny("c1ccn(->[Pd])cc1.CC>>CO");
+  eq("donor bond: in a reaction", [rx.arrows.length, give(rx), rx.atoms.length, /->|<-/.test(docToSmiles(rx))], [1, "NPd", 11, true]);
+  for (const f of ["mol", "cdxml", "ket", "chemedit"] as const) eq(`donor bond: kept in .${f}`, docToSmiles(parseAny(serialize(rd, f), f)), rs);
+
+  // stereo that the flat drawing used to lose
+  eq("sulfoxide keeps its hand", [docToSmiles(smilesToDoc("C[S@](=O)c1ccccc1")) === docToSmiles(smilesToDoc("C[S@@](=O)c1ccccc1")), /@/.test(docToSmiles(smilesToDoc("C[S@](=O)c1ccccc1")))], [false, true]);
+  eq("an open double bond is drawn trans", docToSmiles(smilesToDoc("OC(=O)C=Cc1ccccc1")), docToSmiles(smilesToDoc("OC(=O)/C=C/c1ccccc1")));
+
+  // drawing -> 3D .xyz -> drawing: the same molecule, stereo and charge included
+  const same = (smi: string) => { const d = smilesToDoc(smi); return docToSmiles(parseAny(modelToXyz(build3D(d)), "xyz")) === docToSmiles(d); };
+  const list = ["C[C@H](N)C(=O)O", "C[C@@H](N)C(=O)O", "Cc1ccccc1[N+](=O)[O-]", "CS(=O)(=O)Nc1ccccc1", "C[S@](=O)c1ccccc1", "[NH3+][C@@H](C)C(=O)[O-]", "CN=[N+]=[N-]", "COP(=O)(OC)OC", "C[n+]1ccccc1",
+    "C/C=C/C(=O)O", "C/C=C\\C(=O)O", "O[C@H]1CC[C@@H](C)CC1", "C[C@]12CC[C@H]3[C@@H](CCc4cc(O)ccc43)[C@@H]1CC[C@@H]2O", "CC1(C)S[C@@H]2[C@H](NC(=O)Cc3ccccc3)C(=O)N2[C@H]1C(=O)O", "Cl[Pd]1(Cl)<-NCCN->1", "Cn1ccn(C)c1=[Pd](Cl)Cl"];
+  eq("drawing to .xyz and back", list.filter((x) => !same(x)), []);
+  const back3 = (smi: string) => { const d = smilesToDoc(smi); return docToSmiles(parseAny(modelToMolfile(build3D(d)))) === docToSmiles(d); };
+  eq("drawing to 3D .mol and back", list.filter((x) => !back3(x)), []);
+}
+
+function coords3dTests() {
+  const dist = (m: Model3D, i: number, j: number) => m3dist(m, i, j);
+  const count = (m: Model3D, el: string) => m.atoms.filter((a) => a.el === el).length;
+  const orders = (m: Model3D) => m.bonds.map((b) => b.order).sort().join(" ");
+
+  // the numbers of the file stay as they are
+  const formal = "4\nformaldehyde\nC 0.000 0.000 -0.530\nO 0.000 0.000 0.675\nH 0.000 0.940 -1.115\nH 0.000 -0.940 -1.115\n";
+  const f = fileModels(formal + formal.replace("0.675", "0.700"), "xyz")!, h2co = f.get(0);
+  eq("3D file: xyz keeps its coordinates", [f.count, h2co.given, h2co.atoms[1].z, f.get(1).atoms[1].z, orders(h2co)], [2, true, 0.675, 0.7, "1 1 2"]);
+  eq("3D file: xyz without the extension", [kind3D(formal), fileModels("CCO"), fileModels("CC(=O)O", "smi")], ["xyz", null, null]);
+  let short = ""; try { fileModels("9\n\nC 0 0 0\n", "xyz"); } catch (e) { short = String((e as Error).message).slice(0, 4); }
+  eq("3D file: xyz with lines missing says so", short, "XYZ:");
+
+  // our own 3D Molfile goes out and comes back
+  const asp = build3D(smilesToDoc("CC(=O)Oc1ccccc1C(=O)[O-]")), back = fileModels(modelToMolfile(asp), "mol")!.get(0);
+  eq("3D file: molfile round trip", [
+    back.atoms.length, back.bonds.length, back.bonds.filter((b) => b.order === 1.5).length, back.atoms.reduce((t, a) => t + a.charge, 0),
+    Math.max(...asp.bonds.map((b) => Math.abs(dist(asp, b.a, b.b) - dist(back, b.a, b.b)))) < 0.001,
+  ], [asp.atoms.length, asp.bonds.length, 6, -1, true]);
+  eq("3D file: a flat molfile is a drawing", fileModels(docToMolfile(smilesToDoc("c1ccccc1")), "mol"), null);
+  const v3 = "x\n\n\n  0  0  0     0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 2 1 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 N 0 0 0 0 CHG=1\nM  V30 2 C 0 0 1.5 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n";
+  eq("3D file: V3000", [fileModels(v3, "mol")!.get(0).atoms[0].charge, fileModels(v3, "mol")!.get(0).bonds.length], [1, 1]);
+
+  // PDB: element from the atom name, one of two positions, water
+  const pdb = (n: number, name: string, alt: string, res: string, x: number, el = "  ") => `HETATM${String(n).padStart(5)} ${name}${alt}${res} A   1    ${x.toFixed(3).padStart(8)}${(0).toFixed(3).padStart(8)}${(0).toFixed(3).padStart(8)}  1.00 10.00          ${el}`;
+  const p = fileModels([pdb(1, " CA ", " ", "LIG", 0), pdb(2, " O1 ", "A", "LIG", 1.4), pdb(3, " O1 ", "B", "LIG", 1.5), pdb(4, "CL  ", " ", "LIG", -1.77, "CL"), pdb(5, " O  ", " ", "HOH", 9)].join("\n"), "pdb")!.get(0);
+  eq("3D file: pdb", [p.atoms.map((a) => a.el).join(" "), p.bonds.length, p.notes!.length], ["C O Cl", 2, 2]);
+
+  // crystals
+  const op = parseSymOp("-x+1/2, y, z-0.25")!;
+  eq("3D file: symmetry operation", [op.r.map((v) => v + 0).join(" "), op.t.join(" "), parseSymOp("x,y"), parseSymOp("x,y,q")], ["-1 0 0 0 1 0 0 0 1", "0.5 0 -0.25", null, null]);
+  const cif = (cell: string, ops: string[], sites: string[], extra = "") => `data_x\n_cell_length_a ${cell.split(" ")[0]}\n_cell_length_b ${cell.split(" ")[1]}\n_cell_length_c ${cell.split(" ")[2]}\n_cell_angle_alpha 90\n_cell_angle_beta ${cell.split(" ")[3]}\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n${ops.map((o) => `'${o}'`).join("\n")}\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\n${extra}${sites.join("\n")}\n`;
+  // half an ethane on an inversion centre at a cell edge: the other half is a symmetry copy in the next cell
+  const half = fileModels(cif("10.0(1) 10 10 90", ["x,y,z", "-x,-y,-z"], ["C1 C 0.0765(2) 0 0", "H1 H 0.112 0.103 0", "H2 H 0.112 -0.051 0.089", "H3 H 0.112 -0.051 -0.089"]), "cif")!.get(0);
+  const cc = half.bonds.filter((b) => half.atoms[b.a].el === "C" && half.atoms[b.b].el === "C");
+  eq("3D file: cif completes a molecule by symmetry", [count(half, "C"), count(half, "H"), cc.length, Math.abs(dist(half, cc[0].a, cc[0].b) - 1.53) < 0.01, half.notes!.length], [2, 6, 1, true, 0]);
+  const mono = fileModels(cif("5 6 7 120", ["x,y,z"], ["O1 O 0 0 0", "H1 H 0 0 0.137"]), "cif")!.get(0);
+  eq("3D file: cif with an oblique cell", Math.abs(dist(mono, 0, 1) - 0.959) < 0.002, true);
+  const salt = fileModels(cif("5.64 5.64 5.64 90", ["x,y,z", "x,y+1/2,z+1/2", "x+1/2,y,z+1/2", "x+1/2,y+1/2,z"], ["Na Na+ 0 0 0", "Cl Cl- 0.5 0.5 0.5"]), "cif")!.get(0);
+  eq("3D file: cif of a salt stops and says so", [count(salt, "Na"), count(salt, "Cl"), salt.notes![0].startsWith("This structure repeats")], [4, 4, true]);
+  const split = fileModels(cif("10 10 10 90", ["x,y,z"], ["C1 C 0 0 0 .", "O1A O 0.143 0 0 1", "O1B O 0 0.143 0 2"], "_atom_site_disorder_group\n"), "cif")!.get(0);
+  eq("3D file: cif with disorder", [split.atoms.length, split.notes!.length], [2, 1]);
+  const mm = "data_1\nloop_\n_atom_site.group_PDB\n_atom_site.type_symbol\n_atom_site.label_comp_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nHETATM C \"A'B\" 0 0 0\nHETATM FE X 0 0 1.9\nHETATM O HOH 5 5 5\n#\n";
+  eq("3D file: mmCIF", [fileModels(mm, "cif")!.get(0).atoms.map((a) => a.el).join(" "), kind3D(mm)], ["C Fe", "cif"]);
+
+  // a nitrogen on a metal is still part of an aromatic ring
+  const py = build3D(smilesToDoc("c1ccncc1")), n = py.atoms.findIndex((a) => a.el === "N");
+  const L = Math.hypot(py.atoms[n].x, py.atoms[n].y, py.atoms[n].z), far = (v: number) => (v * (L + 2.05)) / L;
+  const withPd = fileModels(`${py.atoms.length + 1}\n\n${py.atoms.map((a) => `${a.el} ${a.x} ${a.y} ${a.z}`).join("\n")}\nPd ${far(py.atoms[n].x)} ${far(py.atoms[n].y)} ${far(py.atoms[n].z)}\n`, "xyz")!.get(0);
+  eq("3D file: pyridine on palladium", [withPd.bonds.filter((b) => b.order === 1.5).length, withPd.bonds.filter((b) => withPd.atoms[b.b].el === "Pd" || withPd.atoms[b.a].el === "Pd").length], [6, 1]);
+
+  // the picture: one shading for each element and depth step, not one for each atom; both colour sets
+  const big = renderModel3D(build3D(smilesToDoc("CCCCCCCCCCCCCCCCCCCC")), { width: 300, height: 200 });
+  eq("3D: an SVG stays small", [big.length < 60000, (big.match(/<radialGradient/g) ?? []).length <= 36], [true, true]);
+  eq("3D: colours", [renderModel3D(h2co, { palette: "cpk" }) !== renderModel3D(h2co, { palette: "soft" })], [true]);
+}
+
+// ---------------------------------------------------------------- mass cuts
+function formulaCounts(f: string): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const hit of f.matchAll(/([A-Z][a-z]?)(\d*)/g)) if (hit[1]) m.set(hit[1], (m.get(hit[1]) ?? 0) + parseInt(hit[2] || "1"));
+  return m;
+}
+/** A line across the middle of one bond, at right angles to it. */
+function cutAcross(doc: ReturnType<typeof smilesToDoc>, bondIndex: number) {
+  const b = doc.bonds[bondIndex];
+  const A = doc.atoms.find((a) => a.id === b.a)!, B = doc.atoms.find((a) => a.id === b.b)!;
+  const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy) || 1;
+  return { x1: mx - dy / L, y1: my + dx / L, x2: mx + dy / L, y2: my - dx / L };
+}
+function massCutTests() {
+  // isotope patterns against the values every chemist knows
+  const at = (p: Array<{ mz: number; rel: number }>, d: number) => {
+    const base = p[0].mz;
+    const hit = p.find((q) => Math.abs(q.mz - base - d) < 0.05);
+    return hit ? Math.round(hit.rel * 1000) / 10 : 0;
+  };
+  const tol = isotopePattern(formulaCounts("C7H8"), 1, 0.002);
+  const clb = isotopePattern(formulaCounts("C6H5Cl"), 1, 0.002);
+  const brb = isotopePattern(formulaCounts("C6H5Br"), 1, 0.002);
+  const br2 = isotopePattern(formulaCounts("C6H4Br2"), 1, 0.002);
+  eq("mass: isotope patterns", [
+    Math.abs(tol[0].mz - 92.0621) < 0.001,
+    Math.abs(at(tol, 1) - 7.7) < 0.4,      // 7 carbons, 1.1% each
+    Math.abs(at(clb, 2) - 32.0) < 0.6,     // chlorine 3 : 1
+    Math.abs(at(brb, 2) - 97.3) < 0.6,     // bromine 1 : 1
+    Math.abs(at(br2, 0) - 51.4) < 1 && Math.abs(at(br2, 2) - 100) < 1 && Math.abs(at(br2, 4) - 48.6) < 1, // two bromines 1 : 2 : 1
+  ], [true, true, true, true, true]);
+
+  // caffeine, the molecular ion in positive mode
+  const caf = smilesToDoc("Cn1cnc2c1c(=O)n(C)c(=O)n2C");
+  const whole = cutMolecule(caf, { x1: -99, y1: -99, x2: -98, y2: -98 });
+  const cafIon = ionsFor(whole, { mode: "esi+", only: ["[M+H]+"] })[0];
+  eq("mass: caffeine [M+H]+", [whole.bonds.length, Math.abs(cafIon.mz - 195.0877) < 0.001, cafIon.label], [0, true, "[C8H10N4O2+H]+"]);
+
+  // toluene: cut the methyl off
+  const tolDoc = smilesToDoc("Cc1ccccc1");
+  const cut = cutMolecule(tolDoc, cutAcross(tolDoc, 0));
+  const pieces = cut.pieces.map((p) => p.formula);
+  const ei = ionsFor(cut, { mode: "ei" });
+  const phenyl = ei.find((l) => l.label === "C6H5+•");
+  eq("mass: toluene cut at the methyl", [
+    cut.bonds.length, pieces, Math.abs(cut.pieces[0].exactMass - 77.0391) < 0.001,
+    phenyl ? Math.abs(phenyl.mz - 77.0386) < 0.001 : false,
+  ], [1, ["C6H5", "CH3"], true, true]);
+
+  // one cut through a ring does not separate anything; two cuts do
+  const benzene = smilesToDoc("c1ccccc1");
+  const once = cutMolecule(benzene, cutAcross(benzene, 0));
+  const cx = benzene.atoms.reduce((t, a) => t + a.x, 0) / benzene.atoms.length;
+  const cy = benzene.atoms.reduce((t, a) => t + a.y, 0) / benzene.atoms.length;
+  const twice = cutMolecule(benzene, { x1: cx - 9, y1: cy + 0.02, x2: cx + 9, y2: cy + 0.02 });
+  eq("mass: cutting a ring", [
+    once.bonds.length, once.pieces.length, once.notes.length > 0,
+    twice.bonds.length, twice.pieces.length, twice.pieces.map((p) => p.formula),
+  ], [1, 1, true, 2, 2, ["C4H4", "C2H2"]]);
+
+  // the line must really cross: a line beside the molecule cuts nothing
+  eq("mass: a line that misses", cutBonds(tolDoc, { x1: -5, y1: -5, x2: -5, y2: 5 }).length, 0);
+
+  // matching measured peaks
+  const hits = matchPeaks([77.0386, 77.2, 15.0229], ei, 10);
+  eq("mass: matching measured peaks", [hits[0].line?.label, hits[1].line, Math.abs(hits[0].error) < 1, hits[2].line?.label], ["C6H5+•", null, true, "CH3+•"]);
+
+  const svg = massSpectrumSvg(ei, { width: 400, height: 200, measured: [{ mz: 77.0386 }] });
+  eq("mass: table and picture", [
+    cutTable(cut, ei).split("\n").length, svg.startsWith("<svg"), svg.includes("m/z"),
+  ], [ei.length + 2, true, true]);
+}
+
+
+// ---------------------------------------------------------------- medicinal-chemistry properties
+function medchemTests() {
+  // polar surface area against the published values (Ertl 2000; the same numbers PubChem shows)
+  const psa = (smi: string) => medchemProps(smilesToDoc(smi))!.tpsa;
+  eq("medchem: polar surface area", [
+    Math.abs(psa("CC(=O)Oc1ccccc1C(O)=O") - 63.6) < 0.2,                 // aspirin
+    Math.abs(psa("CC(=O)Nc1ccc(O)cc1") - 49.3) < 0.2,                    // paracetamol
+    Math.abs(psa("CC(C)Cc1ccc(cc1)C(C)C(O)=O") - 37.3) < 0.2,            // ibuprofen
+    Math.abs(psa("OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O") - 110.4) < 0.2, // glucose
+    Math.abs(psa("Cc1ncc([N+]([O-])=O)n1CCO") - 83.9) < 0.2,             // metronidazole, nitro drawn with charges
+    Math.abs(psa("CN1c2ccc(Cl)cc2C(=NCC1=O)c1ccccc1") - 32.7) < 0.2,     // diazepam
+  ], [true, true, true, true, true, true]);
+  // sulfur counts only in the second number
+  const sulfa = medchemProps(smilesToDoc("Cc1cc(NS(=O)(=O)c2ccc(N)cc2)no1"))!;
+  eq("medchem: sulfur in the polar surface", [Math.abs(sulfa.tpsa - 98.2) < 0.2, Math.abs(sulfa.tpsaSP - 106.6) < 0.2], [true, true]);
+
+  // logP against measured values: a rough model, so the test only asks for about one log unit
+  const off = (smi: string, measured: number) => Math.abs(logP(smilesToDoc(smi)) - measured);
+  eq("medchem: logP is close to measured", [
+    off("c1ccccc1", 2.13) < 1,
+    off("CCO", -0.31) < 1,
+    off("CC(=O)Oc1ccccc1C(O)=O", 1.19) < 1,
+    off("CC(C)Cc1ccc(cc1)C(C)C(O)=O", 3.97) < 1,
+    off("Cn1cnc2c1c(=O)n(C)c(=O)n2C", -0.07) < 1,
+    off("CN1c2ccc(Cl)cc2C(=NCC1=O)c1ccccc1", 2.82) < 1,
+    off("OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O", -2.82) < 1,
+  ], [true, true, true, true, true, true, true]);
+
+  // which group carries the charge at pH 7.4
+  const asp = medchemProps(smilesToDoc("CC(=O)Oc1ccccc1C(O)=O"))!;
+  const nic = medchemProps(smilesToDoc("CN1CCC[C@H]1c1cccnc1"))!;
+  const met = medchemProps(smilesToDoc("CN(C)C(=N)NC(N)=N"))!;   // metformin: one guanidine, not five amines
+  eq("medchem: acids, bases and the charge at pH 7.4", [
+    asp.acids[0]?.name.startsWith("carboxylic acid"), Math.round(asp.chargeAt74 * 100) / 100,
+    nic.bases[0]?.name, Math.round(nic.chargeAt74 * 100) / 100,
+    met.bases.length, met.bases[0]?.name, Math.round(met.chargeAt74),
+  ], [true, -1, "tertiary amine", 1, 1, "guanidine", 1]);
+
+  // the counting rules
+  const ibu = medchemProps(smilesToDoc("CC(C)Cc1ccc(cc1)C(C)C(O)=O"))!;
+  const big = medchemProps(smilesToDoc("OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1OC1O[C@H](CO)[C@@H](O)[C@H](O)[C@H]1O"))!;
+  eq("medchem: rules and counts", [
+    ibu.rules[0].pass, ibu.hbd, ibu.hba, ibu.rotb, ibu.aromaticRings, Math.round(ibu.fsp3 * 100) / 100,
+    big.rules[0].pass,
+  ], [true, 1, 2, 4, 1, 0.46, false]);
+
+  // efficiency, and reading an activity
+  const e = efficiency(1e-7, 20, 2.5)!;      // 100 nM, 20 heavy atoms, logP 2.5
+  eq("medchem: ligand efficiency", [Math.round(e.p * 100) / 100, Math.round(e.le * 1000) / 1000, Math.round(e.lle * 100) / 100], [7, 0.48, 4.5]);
+  eq("medchem: reading an activity", [
+    Math.round((parsePotency("120 nM")?.molar ?? 0) * 1e10) / 1e10, Math.round((parsePotency("0.12 uM")?.molar ?? 0) * 1e10) / 1e10,
+    Math.round((parsePotency("pIC50 7.9")?.molar ?? 0) * 1e10) / 1e10, parsePotency("rubbish"),
+  ], [1.2e-7, 1.2e-7, Math.round(Math.pow(10, -7.9) * 1e10) / 1e10, null]);
+
+  // charge at another pH, and the analogue table as Markdown
+  eq("medchem: charge follows the pH", [
+    Math.round(chargeAtPh(asp.acids.concat(asp.bases), 2) * 100) / 100 > -0.2,
+    Math.round(chargeAtPh(asp.acids.concat(asp.bases), 9) * 100) / 100,
+  ], [true, -1]);
+  const md = sarMarkdown("A | CC(=O)Oc1ccccc1C(O)=O | 120 nM\nB | CC(C)Cc1ccc(cc1)C(C)C(O)=O | 3 uM\n# a comment");
+  eq("medchem: analogue table", [md.split("\n").length, md.includes("| A |"), md.includes("| B |"), /\| 6\.92 \|/.test(md)], [4, true, true, true]);
+}
+
+function marksTests() {
+  const all = (d: ChemDoc) => new Set(d.atoms.map((a) => a.id)), pick = (d: ChemDoc, ...i: number[]) => new Set(i.map((k) => d.atoms[k].id));
+  // marks: a look only
+  const d = parseAny("Cc1ccc(-c2ccccc2-c2ccccn2)cc1"), smi = docToSmiles(d);
+  eq("marks: set", [setMark(d, pick(d, 11, 12, 13, 14, 15, 16), "directing"), setMark(d, pick(d, 0, 1, 2, 3, 4, 17, 18), "partner"), setMark(d, pick(d, 4, 5), "new"), setMark(d, pick(d, 6, 16), "next"), setMark(d, pick(d, 5, 6), "ring")], ["", "", "", "", ""]);
+  eq("marks: refused", [setMark(d, pick(d, 0), "metal") !== "", setMark(d, pick(d, 0, 1), "next") !== "", setMark(d, pick(d, 0, 9), "new") !== ""], [true, true, true]);
+  const five = ["new", "next", "ring", "directing", "partner"];
+  eq("marks: same molecule", [docToSmiles(d), marksIn(d)], [smi, five]);
+  eq("marks: through CDXML and the own format", [marksIn(parseAny(writeCdxml(d))), marksIn(parseAny(docToNative(d))), docToSmiles(parseAny(docToNative(d)))], [five, five, smi]);
+  eq("marks: legend once", [addLegend(d), addLegend(d), d.texts.length], [5, 5, 5]);
+  const bonds = d.bonds.length; clearMarks(d, all(d));
+  eq("marks: gone", [marksIn(d), d.bonds.length, hasLook(d), docToSmiles(d)], [[], bonds - 1, false, smi]);
+  // oxidation state
+  const o = parseAny("CC(=O)O[Pd]OC(C)=O"), pd = o.atoms.find((a) => a.el === "Pd")!, f = computeProperties(o)!.formula; pd.oxid = "II";
+  const back = parseAny(writeCdxml(o)), pd2 = back.atoms.find((a) => a.el === "Pd")!;
+  eq("oxidation state", [computeProperties(o)!.formula === f, pd2.oxid, pd2.charge, docToSmiles(back) === docToSmiles(o), parseAny(docToNative(o)).atoms.find((a) => a.el === "Pd")!.oxid, renderSVG(back).includes(">II</tspan>")], [true, "II", 0, true, "II", true]);
+  // turn to match, also turned over: the stereocentre stays what it is
+  for (const mirror of [1, -1]) {
+    const a = parseAny("C[C@H](N)C(=O)OCc1ccccc1"), b = parseAny("C[C@H](N)C(=O)OCc1ccc(Cl)cc1");
+    for (const t of b.atoms) { const x = t.x * mirror, y = t.y; t.x = x * Math.cos(2) - y * Math.sin(2) + 20; t.y = x * Math.sin(2) + y * Math.cos(2); }
+    if (mirror < 0) for (const q of b.bonds) q.stereo = q.stereo === 1 ? 6 : q.stereo === 6 ? 1 : q.stereo;
+    mergeInto(a, b); const before = docToSmiles(a), r = turnToMatch(a, all(a)), again = turnToMatch(a, all(a));
+    eq(`match: turned ${mirror}`, [r.turned, docToSmiles(a) === before, again.turned], [1, true, 0]);
+    const n = a.atoms.find((t) => t.el === "N")!, c1 = a.atoms[1], ns = a.atoms.filter((t) => t.el === "N")[1], c2 = a.atoms[a.atoms.indexOf(ns) - 1];
+    eq(`match: same direction ${mirror}`, Math.hypot(n.x - c1.x - (ns.x - c2.x), n.y - c1.y - (ns.y - c2.y)) < 0.05, true);
+  }
+  // an arrow goes to the middle of the structure beside it
+  const e = parseAny("c1ccccc1"), bb = docBBox(e), mid = (bb.minY + bb.maxY) / 2, ar = (dy: number) => ({ x1: bb.maxX + 0.5, x2: bb.maxX + 3, y1: mid + dy, y2: mid + dy });
+  eq("arrow snaps", [Math.round(1000 * (besideArrow(e, ar(0.2))?.y ?? 0)), besideArrow(e, ar(0.6)), besideArrow(e, { ...ar(0.2), y2: mid + 1 })], [-200, null, null]);
+}
+
+function keptTests() {
+  // a scheme from another program: filled and arrow-headed curves with CurveType as a number, and a right-justified label given by its left end
+  const x = `<?xml version="1.0"?><CDXML BondLength="14.4" LabelSize="10"><colortable><color r="1" g="1" b="1"/><color r="0" g="0" b="0"/><color r="0.8" g="0.9" b="1"/></colortable><page id="1"><fragment id="2"><n id="3" p="100 100" NodeType="GenericNickname" GenericNickname="DG"><t p="86 103" LabelJustification="Right"><s font="3" size="10" face="0">DG</s></t></n><n id="4" p="114 100"/><b id="5" B="3" E="4"/></fragment><graphic id="6" Z="2" GraphicType="Rectangle" RectangleType="Filled" color="4" BoundingBox="200 200 20 20"/><curve id="7" Z="5" CurveType="129" color="4" CurvePoints="30 30 30 30 30 30 60 30 60 30 60 30 60 60 60 60 60 60"/><curve id="8" Z="6" CurveType="0" ArrowheadHead="Full" CurvePoints="30 150 30 150 30 150 90 150 90 150 90 150"/></page></CDXML>`;
+  const d = parseAny(x), svg = renderSVG(d), at = (re: RegExp) => svg.search(re);
+  eq("kept curves: filled, over the panel, with a head", [/<path d="[^"]*Z" fill="#cce6ff" stroke="none"/.test(svg), at(/<rect[^>]*fill="#cce6ff"/) < at(/<path d="[^"]*Z" fill="#cce6ff"/), /<polygon points="[^"]*"/.test(svg) && !/NaN/.test(svg)], [true, true, true]);
+  eq("label given by its left end", d.atoms[0].cdLabel?.align, "left");
+}
+
+function xtbTests() {
+  const m = build3D(parseAny("[c]1ccccc1")), q = build3D(parseAny("[NH3+]CC(=O)O")), z = build3D(parseAny("[NH3+]CC(=O)[O-]"));
+  eq("xtb: charge and unpaired electrons", [totalCharge(m), unpaired(m), totalCharge(q), unpaired(q), totalCharge(z), unpaired(z)], [0, 1, 1, 0, 0, 0]);
+  eq("xtb: arguments", xtbArgs("in.xyz", q, "water", "free"), ["in.xyz", "--gfn", "2", "--chrg", "1", "--uhf", "0", "--alpb", "water", "--ohess", "--norestart"]);
+  eq("xtb: no solvent", xtbArgs("a", m, "none", "opt").includes("--alpb"), false);
+  eq("xtb: what it cannot take", [xtbProblem(m), xtbProblem(build3D(parseAny("*CC"))) !== ""], ["", true]);
+  const out = "   *** GEOMETRY OPTIMIZATION CONVERGED AFTER 9 ITERATIONS ***\n molecular dipole:\n                 x           y           z       tot (Debye)\n q only:       -0.000       0.000      -0.500\n   full:       -0.000       0.000      -0.886       2.252\n         :: # imaginary freq.          0      ::\n          | TOTAL ENERGY               -5.070544359802 Eh   |\n          | TOTAL FREE ENERGY          -5.067 Eh   |\n          | HOMO-LUMO GAP              14.391 eV   |\n";
+  const r = readXtb(out, "3\n energy: -5.07\nO 0 0 0.1\nH 0 0.77 -0.5\nH 0 -0.77 -0.5\n", 3);
+  eq("xtb: reading", typeof r === "string" ? r : [Math.round(r.energy * 100) / 100, r.gap, r.dipole, r.imaginary, r.x[4], r.free !== undefined], [-3181.81, 14.391, 2.252, 0, 0.77, true]);
+  eq("xtb: failures", [typeof readXtb("[ERROR] Program stopped", null, 3), typeof readXtb(out, "2\n\nO 0 0 0\nH 0 0 1\n", 3)], ["string", "string"]);
+  const x = coordinates(z), h = z.atoms.findIndex((a) => a.el === "H" && z.bonds.some((b) => (z.atoms[b.a].el === "N" && z.atoms[b.b] === a) || (z.atoms[b.b].el === "N" && z.atoms[b.a] === a)));
+  const same = changedBonds(z, x).length, y = Float64Array.from(x); y[3 * h] += 9;
+  eq("xtb: changed bonds", [same, changedBonds(z, y)[0].startsWith("H–N broken") || changedBonds(z, y)[0].startsWith("N–H broken")], [0, true]);
+}
+
+marksTests();
+keptTests();
+xtbTests();
+medchemTests();
+massCutTests();
+geom3dTests();
+convertTests();
+forceFieldTests();
+coords3dTests();
+
+// ---- own GFN2-xTB against tblite 0.5 (reference energies and largest force, Hartree and bohr)
+{
+  const ref: Array<[string, number[], number[], number, number, number, number]> = [
+    ["H2O", [8, 1, 1], [0.0, 0.0, 0.224877, 0.0, 1.441861, -0.901399, 0.0, -1.441861, -0.901399], 0, 0, -5.07023327, 0.014191],
+    ["HCONH2", [6, 8, 7, 1, 1, 1], [0.188973, 0.0, 0.0, 2.267671, 0.75589, 0.094486, -1.700754, 1.700754, 0.0, -0.377945, -1.984212, 0.188973, -3.401507, 0.944863, 0.188973, -1.417295, 3.59048, -0.094486], 0, 0, -10.63586575, 0.072503],
+    ["CH3Br+Cl-", [6, 35, 1, 1, 1, 17], [0.0, 0.0, 0.0, 0.0, 0.0, 3.684966, 1.889726, 0.0, -0.661404, -0.944863, 1.644062, -0.661404, -0.944863, -1.644062, -0.661404, 0.188973, 0.0, -5.480206], -1, 0, -12.55254942, 0.016253],
+    ["CH3.", [6, 1, 1, 1], [0.0, 0.0, 0.0, 2.040904, 0.0, 0.188973, -1.020452, 1.757445, 0.0, -1.020452, -1.757445, 0.0], 0, 1, -3.56265529, 0.011344],
+    ["Me3SiB(OH)2", [14, 5, 8, 8, 1, 1, 6, 6, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1], [0.0, 0.0, 0.0, 3.779452, 0.0, 0.0, 5.102261, 2.173185, 0.0, 5.102261, -2.173185, 0.188973, 6.803014, 1.889726, 0.0, 6.803014, -1.889726, 0.0, -1.133836, 3.307021, 0.0, -1.133836, -1.644062, 2.834589, -1.133836, -1.644062, -2.834589, -3.212534, 3.307021, 0.0, -0.472432, 4.34637, 1.700754, -0.472432, 4.34637, -1.700754, -3.212534, -1.644062, 2.834589, -0.472432, -3.59048, 2.929075, -0.472432, -0.661404, 4.535343, -3.212534, -1.644062, -2.834589, -0.472432, -3.59048, -2.929075, -0.472432, -0.661404, -4.535343], 0, 0, -23.16163835, 0.053311],
+    ["Fe(CO)5", [26, 6, 6, 6, 6, 6, 8, 8, 8, 8, 8], [0.0, 0.0, 0.0, 0.0, 0.0, 3.401507, 0.0, 0.0, -3.401507, 3.401507, 0.0, 0.0, -1.700754, 2.947973, 0.0, -1.700754, -2.947973, 0.0, 0.0, 0.0, 5.574692, 0.0, 0.0, -5.574692, 5.574692, 0.0, 0.0, -2.787346, 4.82825, 0.0, -2.787346, -4.82825, 0.0], 0, 0, -34.08619112, 0.019189],
+    ["I2", [53, 53], [0.0, 0.0, 0.0, 0.0, 0.0, 5.102261], 0, 0, -7.65209476, 0.009523],
+  ];
+  for (const [name, z, x, q, u, e, f] of ref) {
+    const r = new Gfn2(z, q, u).run(x, true);
+    if (typeof r === "string") { eq(`GFN2-xTB ${name}`, r, "a result"); continue; }
+    eq(`GFN2-xTB ${name}: energy`, Math.abs(r.energy - e) < 5e-6, true);
+    eq(`GFN2-xTB ${name}: force`, Math.abs(Math.max(...Array.from(r.gradient!, Math.abs)) - f) < 2e-5, true);
+  }
+  const el = ["O", "H", "H"], w = qmOptimize({ el, charge: 0, unpaired: 0, x: Float64Array.from([0, 0, 0, 0.9, 0, 0.2, -0.3, 0.9, 0]) }, { tight: true });
+  if (typeof w === "string") eq("GFN2-xTB optimizes water", w, "a shape");
+  else {
+    eq("GFN2-xTB water: energy of the program xtb 6.7", Math.abs(w.energy / 627.509474 + 5.070544) < 2e-5, true);
+    const h = qmHessianRows({ el, charge: 0, unpaired: 0, x: w.x }, 0, 9), t = typeof h === "string" ? null : thermo(el, w.x, h);
+    eq("GFN2-xTB water: vibrations", t?.freq.map((v) => Math.round(v / 10)).join(" "), "154 364 365");
+    eq("GFN2-xTB water: two turns", t?.sigma, 2);
+  }
+  eq("GFN2-xTB knows its limits", qmOptimize({ el: ["U"], charge: 0, unpaired: 0, x: new Float64Array(3) }), "GFN2-xTB has no parameters for U.");
 }
 
 void openExportTests().catch((e) => { fails++; console.log("FAIL open export", e); }).then(officeTests).catch((e) => { fails++; console.log("FAIL office", e); }).then(listTests).catch((e) => { fails++; console.log("FAIL lists", e); }).then(() => {

@@ -11,7 +11,7 @@ import { lookupCas } from "./names";
 import { calculateEln, ElnData, ElnCalc, fmtMass } from "../chem/eln";
 import { parseAny, docToSmiles, formatForExtension } from "../chem/index";
 import { computeProperties, substructureMatch } from "../chem/props";
-import { parseLabQuery, matchTarget, type StructMode, type MatchKind } from "../chem/search";
+import { parseLabQuery, matchTarget, likeness, type StructMode, type MatchKind } from "../chem/search";
 import { CALCS, CALC_BY_ID } from "../chem/calcs";
 import { stripCarbonHydrogens, type ChemDoc } from "../chem/model";
 import { SynthesisMap } from "./synthmap";
@@ -496,10 +496,10 @@ export class LabCore extends Component {
     const qchip = bar.createDiv({ cls: "ce-lab-gquery" });
     const drawBtn = bar.createEl("button", { cls: "ce-lab-quickbtn" }); setIcon(drawBtn.createSpan(), "hexagon"); drawBtn.createSpan({ text: "Draw structure" });
     const mode = bar.createEl("select", { cls: "dropdown", attr: { "aria-label": "Structure match" } });
-    mode.createEl("option", { value: "substructure", text: "Substructure" }); mode.createEl("option", { value: "exact", text: "Exact structure" });
+    mode.createEl("option", { value: "substructure", text: "Substructure" }); mode.createEl("option", { value: "exact", text: "Exact structure" }); mode.createEl("option", { value: "similar", text: "Similar structure" });
     mode.value = this.gMode;
     const out = p.createDiv({ cls: "ce-lab-gresults" });
-    const LABEL: Record<MatchKind, string> = { text: "", substructure: "substructure", exact: "exact match", formula: "formula", mass: "mass" };
+    const LABEL: Record<MatchKind, string> = { text: "", substructure: "substructure", exact: "exact match", similar: "similar", pattern: "pattern", formula: "formula", mass: "mass" };
     const draw = () => {
       out.empty(); qchip.empty();
       if (this.gStruct) {
@@ -509,10 +509,10 @@ export class LabCore extends Component {
       }
       qchip.toggleClass("is-empty", !this.gStruct);
       const q = parseLabQuery(this.gq, this.gStruct);
-      if (!q.words.length && !q.struct) {
+      if (!q.words.length && !q.struct && !q.pattern) {
         const tip = out.createDiv({ cls: "ce-lab-muted ce-lab-gtip" });
         tip.createSpan({ text: "Try " });
-        for (const ex of ["Suzuki", "c1ccccc1", "C9H8O4", "180.16"]) { const a = tip.createEl("a", { cls: "ce-lab-gex", text: ex }); a.onclick = () => { this.gq = inp.value = ex; draw(); }; }
+        for (const ex of ["Suzuki", "c1ccccc1", "C9H8O4", "180.16", "smarts:[NX3;H2]"]) { const a = tip.createEl("a", { cls: "ce-lab-gex", text: ex }); a.onclick = () => { this.gq = inp.value = ex; draw(); }; }
         tip.createSpan({ text: " — or draw a structure to find it in experiments, compounds and inventory." });
         return;
       }
@@ -527,8 +527,9 @@ export class LabCore extends Component {
         if (!hits.has(h.group)) hits.set(h.group, []);
         hits.get(h.group)!.push({ h, k });
       }
-      const what = [q.struct ? (this.gMode === "exact" ? "exact structure" : "substructure") : "", q.formula ? `formula ${q.formula}` : "", q.mass ? `mass ${q.mass.value} ± ${q.mass.tol}` : ""].filter(Boolean).join(", ");
-      out.createDiv({ cls: "ce-lab-muted", text: `${n} result${n === 1 ? "" : "s"}${what ? " · searched by " + what + (q.structTyped || (!q.struct && q.words.length) ? " and text" : "") : ""}` });
+      if (q.struct && this.gMode === "similar") for (const l of hits.values()) { const at = new Map(l.map((x) => [x, likeness(x.h.smiles, q)])); l.sort((a, b) => at.get(b)! - at.get(a)!); }
+      const what = [q.struct ? (this.gMode === "exact" ? "exact structure" : this.gMode === "similar" ? "similar structure" : "substructure") : "", q.pattern ? "SMARTS pattern" : "", q.formula ? `formula ${q.formula}` : "", q.mass ? `mass ${q.mass.value} ± ${q.mass.tol}` : ""].filter(Boolean).join(", ");
+      out.createDiv({ cls: "ce-lab-muted", text: `${n} result${n === 1 ? "" : "s"}${what ? " · searched by " + what + (q.structTyped || (!q.struct && q.words.length) ? " and text" : "") : ""}${q.problem ? ` · ${q.problem}` : ""}` });
       out.appendChild(lists);
       for (const [g, list] of hits) {
         const sec = out.createDiv({ cls: "ce-lab-ggroup" });

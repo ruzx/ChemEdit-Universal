@@ -3,6 +3,7 @@ import { simpleCommand } from "./simple";
 import { headerButtons, noteWith, StartModal } from "./start";
 import { App, Command, Editor, MarkdownPostProcessorContext, MarkdownView, Menu, Notice, Plugin, TFile, normalizePath, debounce } from "obsidian";
 import { obsidianLanguage, setLanguage } from "../i18n/i18n";
+import { markFrame } from "./frame";
 import { ChemEditSettings, ChemEditSettingTab, DEFAULT_SETTINGS, BlockFormat } from "./settings";
 import { ChemEditorModal, EditorModalOptions, EditorResult } from "./modal";
 import { StructureView, ChemFileEmbed, BLOCK_LANGS, contentFor, BlockLang } from "./render";
@@ -10,6 +11,9 @@ import { ChemFileView, CHEM_VIEW_TYPE } from "./fileview";
 import { buildChemEditAPI, ChemEditAPI, HeadlessShim, SaveCallback } from "./api";
 import { metadataXml, embedDataInSvg, extractDataFromSvg } from "./svgmeta";
 import { resolveName } from "./names";
+import { Structure3DModal } from "./view3d";
+import { registerStructureTools, FILE_EXTS_3D } from "./structcommands";
+import { Model3DFileView, MODEL_VIEW_TYPE } from "./show3d";
 import { initCanvasBridge } from "./bridges/canvas";
 import { initExcalidrawBridge } from "./bridges/excalidraw";
 import { ChemDoc } from "../chem/model";
@@ -94,6 +98,7 @@ export default class ChemEditPlugin extends Plugin {
       try { this.registerMarkdownCodeBlockProcessor(tag, (src, el, ctx) => { void this.view.oldBlock(tag, src, el, ctx); }); } catch { /* another plugin shows them */ }
     }
     this.registerMarkdownPostProcessor((el, ctx) => this.view.inline(el, ctx));
+    registerStructureTools(this, this, { langs: Object.keys(BLOCK_LANGS), files: [...FILE_EXTS, "cdx"], chem3d: (menu, doc, real) => this.view.populateMenu(menu, doc, real) });
     const eln = new ElnRenderer(this);
     this.registerEditorExtension(elnGuard());
     for (const [tag, fn] of [["eln", (s: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => eln.render(s, el, ctx)], ["eln-list", (s: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => eln.renderList(s, el, ctx)]] as const) {
@@ -247,6 +252,9 @@ export default class ChemEditPlugin extends Plugin {
       }
       this.registerView(CDX_VIEW_TYPE, (leaf) => new CdxFileView(leaf, this));
       try { this.registerExtensions(["cdx"], CDX_VIEW_TYPE); } catch { console.warn("ChemEdit: .cdx already handled by another plugin"); }
+      // crystal structures and proteins: only shown, in 3D
+      this.registerView(MODEL_VIEW_TYPE, (leaf) => new Model3DFileView(leaf, this));
+      for (const ext of FILE_EXTS_3D) try { this.registerExtensions([ext], MODEL_VIEW_TYPE); } catch { console.warn(`ChemEdit: .${ext} already handled by another plugin`); }
       this.registerEmbeds();
     }
 
@@ -292,7 +300,7 @@ export default class ChemEditPlugin extends Plugin {
   private registerEmbeds() {
     const reg = embedRegistry(this.app);
     if (!reg?.registerExtension) return;
-    for (const ext of [...FILE_EXTS, "cdx"]) {
+    for (const ext of [...FILE_EXTS, "cdx", ...FILE_EXTS_3D]) {
       try {
         reg.registerExtension(ext, (ctx: { containerEl: HTMLElement }, file: TFile) => new ChemFileEmbed(this, ctx.containerEl, file));
         this.registeredEmbeds.push(ext);
@@ -388,6 +396,10 @@ export default class ChemEditPlugin extends Plugin {
       resolveName: this.settings.nameLookup ? (n) => this.resolveName(n) : undefined,
       saveFile: (name, data) => { void this.saveExport(name, data); },
       ...o,
+      extraButtons: [
+        { label: "3D", onClick: (r: EditorResult) => new Structure3DModal(this.app, r.doc, this.view.look3D()).open(), closes: false },
+        ...(o.extraButtons ?? []),
+      ],
     }).open();
   }
 
@@ -432,7 +444,7 @@ export default class ChemEditPlugin extends Plugin {
   /** Drawings in open notes follow the position setting at once. */
   placeDrawings() {
     const c = this.settings.drawingPosition === "center";
-    activeDocument.querySelectorAll(".chemedit-block").forEach((el) => { el.toggleClass("is-center", c); el.toggleClass("is-left", !c); });
+    activeDocument.querySelectorAll(".chemedit-block").forEach((el) => { el.toggleClass("is-center", c); el.toggleClass("is-left", !c); markFrame(el as HTMLElement, !c); });
   }
 
   drawNew(format?: BlockFormat) {

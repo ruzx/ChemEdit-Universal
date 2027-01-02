@@ -15,9 +15,9 @@
 .chemedit-block.is-left>.chemedit-figure>svg{flex:0 0 auto}
 .chemedit-block.is-left>.chemedit-figure::after{content:"";flex:0 1 auto;width:96px}
 .chemedit-embed .chemedit-block.is-left>.chemedit-figure::after{content:none}
-.markdown-source-view.mod-cm6 .cm-embed-block:has(.chemedit-block.is-left){display:flex;width:fit-content;max-width:100%}
-.markdown-source-view.mod-cm6 .cm-embed-block:has(.chemedit-block.is-left)>:first-child{flex:0 0 auto;max-width:100%}
-.markdown-source-view.mod-cm6 .cm-embed-block:has(.chemedit-block.is-left)::after{content:"";flex:0 1 auto;width:36px}
+.markdown-source-view.mod-cm6 .chemedit-frame-left{display:flex;width:fit-content;max-width:100%}
+.markdown-source-view.mod-cm6 .chemedit-frame-left>:first-child{flex:0 0 auto;max-width:100%}
+.markdown-source-view.mod-cm6 .chemedit-frame-left::after{content:"";flex:0 1 auto;width:36px}
 .chemedit-block:hover{background:var(--background-secondary-alt,transparent)}
 .chemedit-figure{max-width:100%;cursor:default;line-height:0}
 .chemedit-figure svg{max-width:100%;height:auto;display:block}
@@ -1256,3 +1256,63 @@ td.is-heat:not(.ce-lab-num){font-weight:700}
 .chemedit-start-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .chemedit-start-title{font-weight:var(--font-semibold);font-size:var(--font-ui-medium)}
 .chemedit-start-note{color:var(--text-muted);font-size:var(--font-ui-small);line-height:1.35}
+
+/* ---- 3D preview ---- */
+.ce-3d{display:flex;flex-direction:column;gap:4px;width:100%}
+.chemedit-block.ce-3d{width:100%;align-items:stretch}
+.ce-3d-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.ce-3d-bar .ce-3d-style{height:26px;font-size:var(--font-ui-smaller);padding:0 22px 0 8px}
+.ce-3d-bar .clickable-icon{--icon-size:16px;padding:3px;border-radius:4px}
+.ce-3d-bar .clickable-icon.is-active{background:var(--background-modifier-hover);color:var(--interactive-accent)}
+.ce-3d-canvas{position:relative;display:flex;align-items:center;justify-content:center;min-height:120px;border-radius:8px;
+  background-color:var(--background-primary);box-shadow:inset 0 0 0 1px var(--background-modifier-border);
+  cursor:grab;touch-action:pan-y;overflow:hidden;contain:strict;outline:none}
+.ce-3d-canvas.is-alone,.ce-3d-canvas:focus{touch-action:none}
+.ce-3d-canvas:focus{box-shadow:inset 0 0 0 1px var(--interactive-accent)}
+.ce-3d-canvas canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
+.ce-3d-canvas:active{cursor:grabbing}
+.ce-3d-canvas svg{display:block;max-width:100%;height:auto;user-select:none}
+.ce-3d-note{color:var(--text-muted);font-size:var(--font-ui-smaller)}
+.ce-3d-note:empty{display:none}
+.ce-3d-asnote{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 10px;font-size:var(--font-ui-smaller)}
+.ce-3d-pager{display:inline-flex;align-items:center;gap:4px}
+.ce-3d-pager.ce-hidden{display:none}
+.ce-3d-stop{margin-left:8px;height:22px;padding:0 10px;font-size:var(--font-ui-smaller)}
+.ce-3d-page{font-size:var(--font-ui-smaller);color:var(--text-muted);font-variant-numeric:tabular-nums}
+.chemedit-embed.is-3d{display:block;max-width:100%}
+.ce-3d-file{display:flex;flex-direction:column}
+.ce-3d-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;flex-wrap:wrap}
+.ce-3d-modal{width:min(640px,94vw)}
+
+/* ---- mass cuts ---- */
+.ce-cut-modal{width:min(700px,95vw)}
+.ce-cut-pic{display:flex;justify-content:center;padding:6px;border-radius:8px;background:var(--background-secondary);cursor:crosshair;touch-action:none}
+.ce-cut-pic svg{max-width:100%;height:auto;user-select:none}
+.ce-cut-hint{margin:6px 0}
+.ce-cut-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.ce-cut-bar .ce-cut-ppm{width:5em}
+.ce-cut-measured{width:100%;font-family:var(--font-monospace);font-size:var(--font-ui-smaller);resize:vertical}
+.ce-cut-plot{margin:8px 0}
+.ce-cut-plot svg{max-width:100%;height:auto}
+.ce-cut-table{max-height:240px;overflow:auto}
+
+/* ---- medicinal-chemistry properties and the analogue table ---- */
+.ce-med{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+.ce-med-pic{flex:0 0 auto;max-width:260px}
+.ce-med-pic svg{max-width:100%;height:auto}
+.ce-med-side{flex:1 1 280px;min-width:260px}
+.ce-med-table th{white-space:nowrap;width:12em}
+.ce-med-rules{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ce-med-badge{font-size:var(--font-ui-smaller);padding:2px 8px;border-radius:999px;border:1px solid var(--background-modifier-border)}
+.ce-med-badge.is-ok{color:var(--text-success);border-color:var(--text-success)}
+.ce-med-badge.is-no{color:var(--text-muted)}
+.ce-med-modal{width:min(660px,95vw)}
+.ce-med-best{font-weight:var(--font-semibold);color:var(--text-success)}
+.ce-sar{overflow-x:auto}
+.ce-sar-table{min-width:100%}
+.ce-sar-table .ce-sar-pic{width:150px}
+.ce-sar-table .ce-sar-pic svg{max-width:150px;height:auto}
+.ce-lab-muted.is-error{color:var(--text-error)}
+
+/* an embed with an asked-for size */
+.chemedit-block .chemedit-figure svg.ce-sized{width:var(--ce-w);height:var(--ce-h);max-width:100%;max-height:none}

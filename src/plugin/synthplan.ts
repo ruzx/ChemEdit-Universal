@@ -12,6 +12,7 @@ import type ChemEditPlugin from "./main";
 import { parseElnYaml } from "./eln";
 import { calculateEln } from "../chem/eln";
 import { parseAny, docToSmiles, formatForExtension, serialize } from "../chem/index";
+import { splitRoles } from "../chem/smiles";
 import { parseCdx } from "../chem/cdx";
 import { readOnlyReason } from "./chemfiles";
 import { readClip, saveAttachment, stamp } from "./clipboard";
@@ -105,7 +106,7 @@ export class SynthesisPlanBlock extends MarkdownRenderChild {
     if (st.lastH && !this.fs) this.containerEl.setCssStyles({ minHeight: st.lastH + "px" });
     // full screen: Ctrl/Cmd+V anywhere on the page pastes onto the map while editing
     if (this.fs) this.registerDomEvent(this.containerEl.ownerDocument, "paste", (e: ClipboardEvent) => {
-      const t = (e.target as Node | null)?.instanceOf?.(HTMLElement) ? (e.target as HTMLElement) : null;
+      const at = e.target as HTMLElement | null, t = at && "isContentEditable" in at ? at : null; // works in every window
       if (!this.state().edit || t?.closest("input, textarea, [contenteditable='true'], .ce-sp-vp")) return;
       e.preventDefault();
       void this.pasteInto(e);
@@ -952,7 +953,7 @@ export class SynthesisPlanBlock extends MarkdownRenderChild {
     const ta = host.stage.createEl("textarea", { cls: "ce-sp-inline", attr: { placeholder: "Type an idea, a SMILES or [[note]]", rows: "1", spellcheck: "true" } });
     ta.value = initial.split(BR).join("\n");
     ta.setCssStyles({ left: at.x + "px", top: at.y + "px", width: Math.max(140, at.w) + "px" });
-    const grow = () => { ta.setCssStyles({ height: "auto" }); ta.setCssStyles({ height: ta.scrollHeight + "px" }); };
+    const grow = () => { ta.style.removeProperty("height"); ta.setCssStyles({ height: ta.scrollHeight + "px" }); };
     let done = false;
     const finish = (save: boolean) => {
       if (done) return; done = true;
@@ -1364,8 +1365,8 @@ export class SynthesisPlanBlock extends MarkdownRenderChild {
       m.addItem((i) => i.setTitle(`Copy route to here (${route.length} steps, one per line)`).setIcon("route").onClick(() => this.copyText(route.map((r) => r.rxn).join("\n"), `${route.length} reaction SMILES`)));
       m.addItem((i) => i.setTitle("Copy route as table (name ⇥ conditions ⇥ reaction SMILES)").setIcon("table").onClick(() => this.copyText(route.map((r, k) => `${k + 1}. ${r.name}\t${r.label ? plainOf(this.rr(r.label)) : ""}\t${r.rxn}`).join("\n"), "Route table")));
       // a linear chain can also be written as one line A>>B>>C
-      const chain = route.every((r, k) => k === 0 || r.rxn.split(">")[0] === route[k - 1].rxn.split(">")[2]);
-      if (chain) m.addItem((i) => i.setTitle("Copy route as one chain (A>>B>>C)").setIcon("arrow-right-left").onClick(() => this.copyText([route[0].rxn.split(">")[0], ...route.map((r) => r.rxn.split(">")[2])].join(">>"), "Chain")));
+      const chain = route.every((r, k) => k === 0 || splitRoles(r.rxn)[0] === splitRoles(route[k - 1].rxn)[2]);
+      if (chain) m.addItem((i) => i.setTitle("Copy route as one chain (A>>B>>C)").setIcon("arrow-right-left").onClick(() => this.copyText([splitRoles(route[0].rxn)[0], ...route.map((r) => splitRoles(r.rxn)[2])].join(">>"), "Chain")));
     }
   }
 
